@@ -1,0 +1,68 @@
+# Local MVP deployment — loopback only (RNF-007 / ADR-005).
+services:
+  cti-pipeline:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: cti-detection-pipeline:0.1.0
+    container_name: cti-detection-pipeline
+    user: "10001:10001"
+    env_file:
+      - ../.env
+    environment:
+      # Listen on all container interfaces; host publish stays 127.0.0.1:8000 (RNF-007).
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "8000"
+      DATA_DIR: "/data"
+      ATTACK_CATALOG_VERSION: "${ATTACK_CATALOG_VERSION:-enterprise-attack-16.1}"
+      LLM_MODE: "${LLM_MODE:-external}"
+      LLM_PROVIDER: "${LLM_PROVIDER:-nvidia}"
+      MAX_WORKERS: "${MAX_WORKERS:-2}"
+      WORKER_LEASE_TIMEOUT_SEC: "${WORKER_LEASE_TIMEOUT_SEC:-300}"
+      DATA_RETENTION_DAYS: "${DATA_RETENTION_DAYS:-30}"
+      ENABLE_PDF_EXPORT: "${ENABLE_PDF_EXPORT:-false}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      LOG_INCLUDE_CTI_CONTENT: "${LOG_INCLUDE_CTI_CONTENT:-false}"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - cti_db:/data/db
+      - cti_artifacts_uploads:/data/uploads
+      - cti_artifacts_rules:/data/rules
+      - cti_artifacts_exports:/data/exports
+      - cti_catalogs:/data/catalogs
+    # Resource quotas (Compose non-swarm + Swarm deploy block).
+    cpus: 2.0
+    mem_limit: 2g
+    mem_reservation: 512m
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    read_only: false
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  cti_db:
+  cti_artifacts_uploads:
+  cti_artifacts_rules:
+  cti_artifacts_exports:
+  cti_catalogs:

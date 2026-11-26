@@ -1,0 +1,18 @@
+# Excluir secretos, entorno local y artefactos no necesarios en la imagen Docker (RSK-04 / RSK-07)
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.DS_Store
+Docs/
+QA-Tecnico.md
+tests/
+data/

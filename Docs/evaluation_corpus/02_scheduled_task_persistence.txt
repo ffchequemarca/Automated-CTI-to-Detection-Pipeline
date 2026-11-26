@@ -1,0 +1,6 @@
+Synthetic Threat Advisory 02 — Scheduled Task and Registry Run Key Persistence
+TLP: TLP:CLEAR (Synthetic Evaluation Sample)
+
+Following execution, the implant copies itself to C:\ProgramData\SysSync\updater.exe and establishes persistence using two mechanisms:
+1. Creates a Windows Scheduled Task via: schtasks.exe /create /tn "SysSyncHealth" /tr "C:\ProgramData\SysSync\updater.exe" /sc ONLOGON /rl HIGHEST
+2. Adds a Run registry value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run pointing to C:\ProgramData\SysSync\updater.exe.

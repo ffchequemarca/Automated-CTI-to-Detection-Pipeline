@@ -1,0 +1,10 @@
+{
+  "description": "Create and export named color palettes in CSV, JSON, XML, and other formats, with detailed color values for designers and developers.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

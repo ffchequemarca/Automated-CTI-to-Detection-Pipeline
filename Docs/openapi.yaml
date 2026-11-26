@@ -1,0 +1,984 @@
+openapi: 3.0.3
+info:
+  title: Automated CTI-to-Detection Pipeline API
+  version: 1.2.1
+  description: >-
+    Contrato formal OpenAPI 3.0.3 para la comunicación entre el frontend web local,
+    el backend FastAPI y los background workers encargados de extraer TTPs/IoCs
+    mapeados a MITRE ATT&CK, generar y validar reglas Sigma y YARA, y exportar
+    reportes dentro del contenedor Docker.
+  license:
+    name: MIT License
+    url: https://opensource.org/licenses/MIT
+# Decisión explícita ADR-007: sin autenticación en GUI local (confianza en host + bind 127.0.0.1).
+security: []
+servers:
+  - url: /api/v1
+    description: >-
+      API local expuesta exclusivamente en la interfaz loopback 127.0.0.1 por
+      defecto (cumplimiento de RNF-007 y ADR-007).
+tags:
+  - name: Sistema
+    description: Verificación de salud, aislamiento local y configuración activa de LLM.
+  - name: Jobs
+    description: Ciclo de vida asíncrono de análisis CTI, reintentos, borrado y seguimiento.
+  - name: CTI
+    description: Inteligencia estructurada extraída por el Módulo 1 (IoCs y TTPs ATT&CK).
+  - name: Reglas
+    description: Reglas Sigma y YARA generadas por el Módulo 2 y revisión Human-in-the-Loop.
+  - name: Exportación
+    description: Generación, listado y descarga de reportes documentales y paquetes de reglas.
+
+paths:
+  /health:
+    get:
+      tags:
+        - Sistema
+      summary: Verifica el estado operativo del sistema contenerizado
+      operationId: getSystemHealth
+      responses:
+        "200":
+          description: Estado saludable del backend, SQLite WAL, workers, catálogo ATT&CK y modo LLM.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /jobs:
+    post:
+      tags:
+        - Jobs
+      summary: Crea y encola un nuevo trabajo de análisis CTI
+      description: >-
+        Acepta exactamente uno de `file` o `raw_text` (XOR obligatorio; enviar ambos
+        o ninguno devuelve HTTP 422), con límite contractual MAX_UPLOAD_BYTES = 20 MB
+        (20971520 bytes). Si el trabajo tiene clasificación TLP:AMBER, TLP:AMBER+STRICT
+        o TLP:RED y llm_mode=external, exige confirm_external_llm=true (en caso contrario
+        responde HTTP 422 urn:cti-pipeline:error:tlp-external-llm-blocked).
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/CreateJobFileRequest"
+                - $ref: "#/components/schemas/CreateJobTextRequest"
+      responses:
+        "202":
+          description: Trabajo aceptado y encolado para procesamiento asíncrono.
+          headers:
+            Location:
+              description: Ruta del recurso de estado del trabajo creado.
+              schema:
+                type: string
+                example: /api/v1/jobs/550e8400-e29b-41d4-a716-446655440000
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+    get:
+      tags:
+        - Jobs
+      summary: Lista trabajos de análisis CTI con paginación
+      operationId: listJobs
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/JobStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Lista paginada de trabajos registrados en SQLite.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - total
+                  - limit
+                  - offset
+                  - items
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/JobSummary"
+
+  /jobs/{jobId}:
+    get:
+      tags:
+        - Jobs
+      summary: Obtiene el estado detallado y trazabilidad de un trabajo
+      operationId: getJobById
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Detalle completo del trabajo y su etapa actual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobDetail"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    delete:
+      tags:
+        - Jobs
+      summary: Elimina un trabajo y purga sus archivos asociados en volúmenes (RF-017 / RSK-09)
+      description: >-
+        Elimina el registro del trabajo en SQLite (propagando ON DELETE CASCADE a
+        IoCs, TTPs, reglas, vínculos y artefactos de exportación) y borra sus archivos
+        físicos en /data/uploads, /data/rules y /data/exports. Devuelve HTTP 409
+        (urn:cti-pipeline:error:job-active) si el trabajo está en una etapa activa.
+      operationId: deleteJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "204":
+          description: Trabajo y artefactos físicos purgados exitosamente.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /jobs/{jobId}/events:
+    get:
+      tags:
+        - Jobs
+      summary: Transmite eventos de progreso del background worker (SSE — v1.1)
+      description: >-
+        Flujo Server-Sent Events (text/event-stream) con payload JSON conforme al
+        esquema SseEvent. En el vertical slice MVP v1.0 puede usarse polling sobre
+        GET /jobs/{jobId}.
+      operationId: streamJobEvents
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Stream continuo de eventos tipados (SseEvent).
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/SseEvent"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{jobId}/retry:
+    post:
+      tags:
+        - Jobs
+      summary: Reencola un trabajo fallido o interrumpido (RF-016)
+      description: >-
+        Permitido únicamente cuando status es FAILED o INTERRUPTED (en otros estados
+        retorna HTTP 409 urn:cti-pipeline:error:job-not-retryable). Conserva el archivo
+        UUID original, incrementa attempt_count, archiva el error del intento previo y
+        reemplaza (limpia) filas parciales de Módulo 1/2 antes de volver a QUEUED.
+      operationId: retryJob
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "202":
+          description: Trabajo reencolado exitosamente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobSummary"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /jobs/{jobId}/cti:
+    get:
+      tags:
+        - CTI
+      summary: Obtiene los IoCs y TTPs mapeados a MITRE ATT&CK de un trabajo
+      description: >-
+        Devuelve HTTP 409 (urn:cti-pipeline:error:cti-not-ready) si el trabajo aún
+        no ha completado EXTRACTING_CTI o se encuentra en FAILED/INTERRUPTED.
+      operationId: getJobCtiResults
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Resultados estructurados del Módulo 1 con trazabilidad al reporte fuente y reglas vinculadas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CtiExtractionResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /jobs/{jobId}/rules:
+    get:
+      tags:
+        - Reglas
+      summary: Lista las reglas Sigma y YARA generadas para un trabajo
+      operationId: listJobRules
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - name: rule_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - sigma
+              - yara
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/RuleStatus"
+      responses:
+        "200":
+          description: Conjunto de reglas generadas con su estado sintáctico, TTPs origen y estado de aprobación.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - job_id
+                  - rules
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+                  rules:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DetectionRule"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /jobs/{jobId}/rules/{ruleId}:
+    patch:
+      tags:
+        - Reglas
+      summary: Edita, revalida y aprueba o rechaza una regla (Human-in-the-Loop)
+      description: >-
+        Si se envía únicamente `content` (sin `status`), ejecuta revalidación sintáctica
+        y actualiza el estado a `valid` o `invalid`. Si se solicita `status: approved`
+        sobre una regla inválida, retorna HTTP 422. Mientras el job esté en estado
+        EXPORTING, retorna HTTP 409 (urn:cti-pipeline:error:job-exporting-locked).
+      operationId: updateJobRule
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/RuleId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuleUpdateRequest"
+      responses:
+        "200":
+          description: Regla actualizada y revalidada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetectionRule"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /jobs/{jobId}/exports:
+    get:
+      tags:
+        - Exportación
+      summary: Lista los artefactos de exportación generados para un trabajo (QA-34)
+      operationId: listJobExports
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Historial de artefactos de exportación asociados al trabajo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - job_id
+                  - exports
+                properties:
+                  job_id:
+                    type: string
+                    format: uuid
+                  exports:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ExportArtifact"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    post:
+      tags:
+        - Exportación
+      summary: Solicita la exportación asíncrona de reportes y paquete de reglas
+      description: >-
+        Permitido únicamente en estado READY_FOR_REVIEW o COMPLETED. Retorna HTTP 409
+        si el job está en otro estado (export-not-allowed), si ya hay una exportación
+        activa (export-in-progress) o si se solicita `html`/`pdf` con ENABLE_PDF_EXPORT=false
+        en MVP v1.0 (unsupported-format). En v1.0 solo se permite only_approved_rules=true
+        (enviar false retorna HTTP 422).
+      operationId: createJobExport
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportRequest"
+      responses:
+        "202":
+          description: Exportación aceptada y encolada para ejecución.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportArtifact"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /jobs/{jobId}/exports/{exportId}/download:
+    get:
+      tags:
+        - Exportación
+      summary: Descarga un artefacto exportado listo en el volumen persistente
+      description: >-
+        Retorna HTTP 409 (urn:cti-pipeline:error:export-not-ready) si el artefacto
+        aún no se encuentra en estado READY.
+      operationId: downloadJobExport
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+        - $ref: "#/components/parameters/ExportId"
+      responses:
+        "200":
+          description: Flujo binario o documental del artefacto solicitado.
+          headers:
+            Content-Disposition:
+              description: Nombre seguro del archivo de descarga.
+              schema:
+                type: string
+                example: attachment; filename="reporte-cti-550e8400.zip"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+            text/markdown:
+              schema:
+                type: string
+            text/html:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+components:
+  parameters:
+    JobId:
+      name: jobId
+      in: path
+      required: true
+      description: Identificador UUID del trabajo de análisis CTI.
+      schema:
+        type: string
+        format: uuid
+    RuleId:
+      name: ruleId
+      in: path
+      required: true
+      description: Identificador UUID de la regla Sigma o YARA.
+      schema:
+        type: string
+        format: uuid
+    ExportId:
+      name: exportId
+      in: path
+      required: true
+      description: Identificador UUID del artefacto de exportación.
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Solicitud inválida o parámetros incompletos.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    NotFound:
+      description: Recurso no encontrado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    Conflict:
+      description: Operación no permitida en el estado actual del recurso o formato deshabilitado.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    PayloadTooLarge:
+      description: El archivo CTI excede el límite contractual MAX_UPLOAD_BYTES (20 MB / 20971520 bytes).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+    UnprocessableEntity:
+      description: Error de validación de esquema, XOR file/raw_text, gate TLP o sintaxis de regla.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetails"
+
+  schemas:
+    TlpLevel:
+      type: string
+      enum:
+        - TLP:CLEAR
+        - TLP:GREEN
+        - TLP:AMBER
+        - TLP:AMBER+STRICT
+        - TLP:RED
+      default: TLP:CLEAR
+
+    CreateJobBaseOptions:
+      type: object
+      properties:
+        tlp:
+          $ref: "#/components/schemas/TlpLevel"
+        confirm_external_llm:
+          type: boolean
+          default: false
+          description: Confirmación explícita requerida si llm_mode=external y TLP es AMBER o RED.
+        llm_provider:
+          type: string
+        llm_model:
+          type: string
+        generate_sigma:
+          type: boolean
+          default: true
+        generate_yara:
+          type: boolean
+          default: true
+
+    CreateJobFileRequest:
+      allOf:
+        - $ref: "#/components/schemas/CreateJobBaseOptions"
+        - type: object
+          required:
+            - file
+          properties:
+            file:
+              type: string
+              format: binary
+              description: Archivo de reporte CTI (.txt, .md, .html o .pdf; máx. 20 MB).
+
+    CreateJobTextRequest:
+      allOf:
+        - $ref: "#/components/schemas/CreateJobBaseOptions"
+        - type: object
+          required:
+            - raw_text
+          properties:
+            raw_text:
+              type: string
+              minLength: 1
+              description: Contenido CTI pegado directamente (máx. 20 MB).
+
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - sqlite_wal
+        - active_workers
+        - bind_address
+        - attack_catalog_version
+        - llm_provider
+        - llm_mode
+        - enabled_export_formats
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+            - degraded
+        sqlite_wal:
+          type: boolean
+        active_workers:
+          type: integer
+          minimum: 0
+        bind_address:
+          type: string
+          example: 127.0.0.1
+        attack_catalog_version:
+          type: string
+          example: enterprise-attack-16.1
+        llm_provider:
+          type: string
+          example: local-ollama
+        llm_mode:
+          type: string
+          enum:
+            - local
+            - external
+        enabled_export_formats:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportFormat"
+          example:
+            - md
+            - json
+            - zip
+
+    JobStatus:
+      type: string
+      enum:
+        - QUEUED
+        - INGESTING
+        - EXTRACTING_CTI
+        - GENERATING_RULES
+        - VALIDATING_RULES
+        - READY_FOR_REVIEW
+        - EXPORTING
+        - COMPLETED
+        - FAILED
+        - INTERRUPTED
+
+    PipelineStage:
+      type: string
+      enum:
+        - queue
+        - module1_ingestion
+        - module1_extraction
+        - module2_generation
+        - module2_validation
+        - module3_review
+        - module3_export
+
+    RuleStatus:
+      type: string
+      enum:
+        - draft
+        - valid
+        - invalid
+        - approved
+        - rejected
+
+    SseEvent:
+      type: object
+      required:
+        - event
+        - data
+      properties:
+        event:
+          type: string
+          enum:
+            - stage_update
+            - review_ready
+            - export_ready
+            - job_error
+        data:
+          type: object
+          required:
+            - job_id
+            - status
+            - stage
+            - progress_pct
+            - timestamp
+          properties:
+            job_id:
+              type: string
+              format: uuid
+            status:
+              $ref: "#/components/schemas/JobStatus"
+            stage:
+              $ref: "#/components/schemas/PipelineStage"
+            progress_pct:
+              type: integer
+              minimum: 0
+              maximum: 100
+            message:
+              type: string
+              nullable: true
+            timestamp:
+              type: string
+              format: date-time
+
+    JobSummary:
+      type: object
+      required:
+        - id
+        - status
+        - current_stage
+        - progress_pct
+        - source_filename
+        - tlp
+        - attempt_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        current_stage:
+          $ref: "#/components/schemas/PipelineStage"
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        source_filename:
+          type: string
+          example: apt-campaign-report.pdf
+        tlp:
+          $ref: "#/components/schemas/TlpLevel"
+        attempt_count:
+          type: integer
+          minimum: 1
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    JobDetail:
+      allOf:
+        - $ref: "#/components/schemas/JobSummary"
+        - type: object
+          required:
+            - source_sha256
+            - llm_provider
+            - llm_model
+            - cache_hit
+          properties:
+            source_sha256:
+              type: string
+              pattern: "^[a-f0-9]{64}$"
+            llm_provider:
+              type: string
+              example: local-ollama
+            llm_model:
+              type: string
+              example: llama3.1
+            cache_hit:
+              type: boolean
+              default: false
+              description: Indica en solo lectura si el resultado provino de caché local LLM (HU-14).
+            iocs_count:
+              type: integer
+              minimum: 0
+            ttps_count:
+              type: integer
+              minimum: 0
+            rules_count:
+              type: integer
+              minimum: 0
+            error_message:
+              type: string
+              nullable: true
+
+    ExtractedIoc:
+      type: object
+      required:
+        - id
+        - ioc_type
+        - value_defanged
+        - value_raw
+      properties:
+        id:
+          type: string
+          format: uuid
+        ioc_type:
+          type: string
+          enum:
+            - md5
+            - sha1
+            - sha256
+            - ipv4
+            - ipv6
+            - domain
+            - url
+            - filepath
+            - registry_key
+            - command
+        value_defanged:
+          type: string
+          example: malicious-domain[.]example
+        value_raw:
+          type: string
+          example: malicious-domain.example
+        source_excerpt:
+          type: string
+          nullable: true
+
+    ExtractedTtp:
+      type: object
+      required:
+        - id
+        - attack_id
+        - tactic
+        - technique_name
+        - is_valid_attack_id
+        - source_excerpt
+        - linked_rule_ids
+      properties:
+        id:
+          type: string
+          format: uuid
+        attack_id:
+          type: string
+          pattern: "^T[0-9]{4}(\\.[0-9]{3})?$"
+          example: T1059.001
+        tactic:
+          type: string
+          example: Execution
+        technique_name:
+          type: string
+          example: PowerShell
+        is_valid_attack_id:
+          type: boolean
+          description: false indica un ID no presente en el catálogo ATT&CK (auditado como advertencia y excluido de reglas).
+        source_excerpt:
+          type: string
+        linked_rule_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    CtiExtractionResult:
+      type: object
+      required:
+        - job_id
+        - iocs
+        - ttps
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        iocs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractedIoc"
+        ttps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExtractedTtp"
+
+    DetectionRule:
+      type: object
+      required:
+        - id
+        - job_id
+        - rule_type
+        - title
+        - status
+        - content
+        - source_ttp_ids
+        - retry_count
+        - validation_errors
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        rule_type:
+          type: string
+          enum:
+            - sigma
+            - yara
+        title:
+          type: string
+        status:
+          $ref: "#/components/schemas/RuleStatus"
+        attack_tags:
+          type: array
+          items:
+            type: string
+          example:
+            - attack.execution
+            - attack.t1059.001
+        source_ttp_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        content:
+          type: string
+          description: Contenido íntegro leído desde file_path en el volumen cti_artifacts.
+        retry_count:
+          type: integer
+          minimum: 0
+          maximum: 5
+        validation_errors:
+          type: array
+          items:
+            type: string
+        updated_at:
+          type: string
+          format: date-time
+
+    RuleUpdateRequest:
+      type: object
+      properties:
+        content:
+          type: string
+          description: Contenido modificado para revalidación sintáctica; si se omite status, revalida y ajusta a valid/invalid.
+        status:
+          type: string
+          enum:
+            - approved
+            - rejected
+            - draft
+
+    ExportFormatV10:
+      type: string
+      description: Formatos soportados en MVP v1.0 (habilitados por defecto).
+      x-release: v1.0
+      enum:
+        - md
+        - json
+        - zip
+
+    ExportFormatV11:
+      type: string
+      description: Formatos diferidos a v1.1 (requieren ENABLE_PDF_EXPORT=true; en v1.0 retornan HTTP 409 unsupported-format).
+      x-release: v1.1
+      enum:
+        - html
+        - pdf
+
+    ExportFormat:
+      oneOf:
+        - $ref: "#/components/schemas/ExportFormatV10"
+        - $ref: "#/components/schemas/ExportFormatV11"
+
+    ExportRequest:
+      type: object
+      required:
+        - format
+      properties:
+        format:
+          $ref: "#/components/schemas/ExportFormat"
+        only_approved_rules:
+          type: boolean
+          default: true
+          description: Obligatoriamente true en MVP v1.0 (enviar false retorna HTTP 422).
+
+    ExportArtifact:
+      type: object
+      required:
+        - id
+        - job_id
+        - format
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        format:
+          $ref: "#/components/schemas/ExportFormat"
+        status:
+          type: string
+          enum:
+            - QUEUED
+            - PROCESSING
+            - READY
+            - FAILED
+        download_url:
+          type: string
+          nullable: true
+          example: /api/v1/jobs/550e8400-e29b-41d4-a716-446655440000/exports/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d/download
+        created_at:
+          type: string
+          format: date-time
+
+    ProblemDetails:
+      type: object
+      description: Formato estándar RFC 9457 para respuestas de error HTTP.
+      required:
+        - type
+        - title
+        - status
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          example: urn:cti-pipeline:error:job-exporting-locked
+        title:
+          type: string
+          example: Conflicto de estado del trabajo
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            type: string

@@ -1,0 +1,42 @@
+{
+  "corpus_version": "1.0.1",
+  "attack_catalog_version": "enterprise-attack-16.1",
+  "reference_llm_profile": "local-ollama/llama3.1:8b",
+  "reports": [
+    {
+      "file": "01_powershell_loader.md",
+      "expected_attack_ids": ["T1059.001", "T1105"],
+      "expected_iocs_defanged": ["stage2[.]updates-cdn[.]example", "198[.]51[.]100[.]42"],
+      "expect_sigma": true,
+      "expect_yara": false
+    },
+    {
+      "file": "02_scheduled_task_persistence.txt",
+      "expected_attack_ids": ["T1053.005", "T1547.001"],
+      "expected_iocs_defanged": ["C:\\ProgramData\\SysSync\\updater.exe"],
+      "expect_sigma": true,
+      "expect_yara": false
+    },
+    {
+      "file": "03_c2_exfiltration_advisory.html",
+      "expected_attack_ids": ["T1071.001", "T1041"],
+      "expected_iocs_defanged": ["telemetry[.]cobalt-sim[.]example", "203[.]0[.]113[.]77"],
+      "expect_sigma": true,
+      "expect_yara": false
+    },
+    {
+      "file": "04_ransomware_dropper.md",
+      "expected_attack_ids": ["T1490", "T1027"],
+      "expected_iocs_defanged": ["61b782c93986a98e9ba6fac11beb92e47b36006e3ad08c108515e79fc7eb7aa4"],
+      "expect_sigma": true,
+      "expect_yara": true
+    },
+    {
+      "file": "05_credential_dumping_report.txt",
+      "expected_attack_ids": ["T1003.001", "T1021.002"],
+      "expected_iocs_defanged": ["198[.]51[.]100[.]99"],
+      "expect_sigma": true,
+      "expect_yara": false
+    }
+  ]
+}

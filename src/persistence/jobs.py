@@ -1,0 +1,151 @@
+"""Job repository: CRUD, cascade delete, and retention purge (RF-017 / QA-51)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from src.core.config import Settings
+from src.core.logging import get_logger
+from src.persistence.db import Database
+from src.persistence.schema import ACTIVE_JOB_STATUSES
+from src.persistence.volumes import purge_job_files
+
+logger = get_logger(__name__)
+
+
+class JobActiveError(Exception):
+    """Raised when DELETE is blocked because the job is in an active stage."""
+
+    def __init__(self, job_id: str, status: str) -> None:
+        self.job_id = job_id
+        self.status = status
+        super().__init__(f"Job {job_id} is active (status={status})")
+
+
+class JobNotFoundError(Exception):
+    """Raised when a job_id does not exist."""
+
+    def __init__(self, job_id: str) -> None:
+        self.job_id = job_id
+        super().__init__(f"Job {job_id} not found")
+
+
+def _row_to_dict(row: Any) -> dict[str, Any]:
+    return dict(row) if row is not None else {}
+
+
+def get_job(db: Database, job_id: str) -> dict[str, Any] | None:
+    row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    return _row_to_dict(row) if row else None
+
+
+def insert_job(
+    db: Database,
+    *,
+    job_id: str | None = None,
+    status: str = "QUEUED",
+    current_stage: str = "queue",
+    progress_pct: int = 0,
+    source_filename: str | None = None,
+    source_sha256: str | None = None,
+    source_path: str | None = None,
+    tlp: str = "TLP:CLEAR",
+    llm_provider: str | None = None,
+    llm_model: str | None = None,
+    attempt_count: int = 0,
+    worker_id: str | None = None,
+    leased_at: str | None = None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+    error_message: str | None = None,
+) -> dict[str, Any]:
+    """Insert a job row (used by tests and future POST /jobs)."""
+    jid = job_id or str(uuid.uuid4())
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    created = created_at or now
+    updated = updated_at or now
+    db.execute(
+        """
+        INSERT INTO jobs (
+            id, status, current_stage, progress_pct,
+            source_filename, source_sha256, source_path, tlp,
+            llm_provider, llm_model, attempt_count,
+            worker_id, leased_at, created_at, updated_at, error_message
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            jid,
+            status,
+            current_stage,
+            progress_pct,
+            source_filename,
+            source_sha256,
+            source_path,
+            tlp,
+            llm_provider,
+            llm_model,
+            attempt_count,
+            worker_id,
+            leased_at,
+            created,
+            updated,
+            error_message,
+        ),
+    )
+    job = get_job(db, jid)
+    if job is None:
+        raise RuntimeError(f"Job insert failed for id={jid}")
+    return job
+
+
+def delete_job(db: Database, settings: Settings, job_id: str) -> None:
+    """
+    DELETE /jobs cascade: remove SQLite row (ON DELETE CASCADE) + volume files.
+
+    Raises JobNotFoundError or JobActiveError.
+    """
+    job = get_job(db, job_id)
+    if job is None:
+        raise JobNotFoundError(job_id)
+    if job["status"] in ACTIVE_JOB_STATUSES:
+        raise JobActiveError(job_id, job["status"])
+
+    db.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+    purge_job_files(settings, job_id)
+    logger.info("Deleted job_id=%s (cascade + volumes)", job_id)
+
+
+def purge_expired_jobs(db: Database, settings: Settings) -> int:
+    """
+    retention_purge_loop body: delete jobs older than DATA_RETENTION_DAYS.
+
+    Returns the number of jobs purged.
+    """
+    if settings.data_retention_days <= 0:
+        return 0
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=settings.data_retention_days)
+    cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S")
+    rows = db.execute(
+        """
+        SELECT id FROM jobs
+        WHERE updated_at < ?
+          AND status NOT IN ('INGESTING', 'EXTRACTING_CTI', 'GENERATING_RULES',
+                             'VALIDATING_RULES', 'EXPORTING')
+        """,
+        (cutoff_str,),
+    ).fetchall()
+
+    purged = 0
+    for row in rows:
+        job_id = row["id"]
+        try:
+            delete_job(db, settings, job_id)
+            purged += 1
+        except (JobActiveError, JobNotFoundError) as exc:
+            logger.warning("Skip retention purge job_id=%s reason=%s", job_id, exc)
+    if purged:
+        logger.info("Retention purge removed %d job(s) older than %s", purged, cutoff_str)
+    return purged
