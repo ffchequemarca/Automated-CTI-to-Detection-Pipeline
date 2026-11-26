@@ -148,3 +148,4 @@ celerybeat.pid
 *.rdb
 *.aof
 *.pid
+QA-Tecnico.md
