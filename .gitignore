@@ -80,11 +80,14 @@ ipython_config.py
 !.env.example
 .envrc
 .venv
+.venv/
 venv/
 ENV/
 env/
 env.bak/
 venv.bak/
+*.pem
+*.key
 
 # Hybrid persistence runtime (Doc D §4.2) — never commit CTI artifacts or DB
 /data/**
@@ -125,6 +128,7 @@ __pypackages__/
 
 # OS junk
 .DS_Store
+**/.DS_Store
 .AppleDouble
 .LSOverride
 Thumbs.db

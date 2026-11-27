@@ -1,0 +1,36 @@
+# Excerpt: Pre-defanged IoCs from CISA advisories (+ benign noise)
+
+- **Sources:**
+  - https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-353a (ALPHV BlackCat network indicators)
+  - https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-055a (MuddyWater network indicators)
+- **Retrieved:** 2026-11-27
+- **License:** U.S. government work (public domain)
+- **Storage:** excerpt
+- **Purpose:** edge case for IoC defanging / normalization when indicators are already published in defanged form.
+
+## Threat-relevant indicators (already defanged in source)
+
+Network indicators associated with ALPHV BlackCat / related tooling include:
+
+- docusong[.]com
+- pcrendal[.]com
+- instance-qqemas-relay[.]screenconnect[.]com
+- 5.199.168[.]24
+- 45.32.141[.]168
+
+MuddyWater-associated infrastructure observed in AA22-055A:
+
+- 185.117.75[.]34
+- 185.141.27[.]143
+
+Related behavior notes from the source advisories include remote access tooling and command execution patterns consistent with ingress tool transfer (T1105) and Windows command shell use (T1059.003) during follow-on activity.
+
+## Benign noise (must not become detection IoCs)
+
+Analyst scratchpad / references that should be ignored by high-precision extractors:
+
+- Documentation mirror: https://learn.microsoft.com/en-us/windows/security/
+- Vendor status page: https://www.cisa.gov/news-events
+- Contact alias used in ticketing: soc-oncall@example.invalid
+- Internal wiki path discussed on a call: /ops/runbooks/phishing-triage
+- Package checksum from a legitimate installer conversation (not an IOC): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

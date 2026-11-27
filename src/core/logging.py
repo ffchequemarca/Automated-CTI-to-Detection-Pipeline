@@ -26,6 +26,18 @@ def configure_logging(settings: Settings) -> None:
     # Third-party noise
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    silence_cti_loggers(settings)
+
+
+# Parser/extractor libraries that log full report text at DEBUG/INFO.
+CTI_CONTENT_LOGGERS = ("ioc_fanger", "iocsearcher", "pypdf", "markdown_it")
+
+
+def silence_cti_loggers(settings: Settings) -> None:
+    """Keep third-party loggers that echo report text at WARNING unless explicitly allowed."""
+    level = logging.NOTSET if settings.log_include_cti_content else logging.WARNING
+    for name in CTI_CONTENT_LOGGERS:
+        logging.getLogger(name).setLevel(level)
 
 
 def get_logger(name: str) -> logging.Logger:

@@ -27,11 +27,11 @@ dependencies = [
 [project.optional-dependencies]
 # Module 1 + Module 2 stack (Sprints 2–3). Installed in Docker runtime.
 pipeline = [
-    "pypdf>=5.0.0,<6.0.0",
+    "pypdf>=7.0.0,<8.0.0",
     "beautifulsoup4>=4.12.3,<5.0.0",
-    "markdown-it-py>=3.0.0,<4.0.0",
-    "iocsearcher>=2.5.0,<3.0.0",
-    "ioc-fanger>=4.0.0,<5.0.0",
+    "markdown-it-py>=4.0.0,<5.0.0",
+    "iocsearcher>=3.1.0,<4.0.0",
+    "ioc-fanger>=5.0.0,<6.0.0",
     "pySigma>=0.11.0,<1.0.0",
     "yara-python>=4.5.0,<5.0.0",
 ]
@@ -57,6 +57,10 @@ include = ["src*"]
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[[tool.mypy.overrides]]
+module = ["ioc_fanger", "iocsearcher.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

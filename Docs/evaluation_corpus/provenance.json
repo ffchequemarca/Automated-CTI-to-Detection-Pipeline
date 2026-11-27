@@ -1,0 +1,107 @@
+{
+  "corpus_version": "2.0.0",
+  "retrieved_at": "2026-11-27",
+  "license_note": "CISA/U.S. government works are public domain. Synthetic fixtures 07/08 are evaluation-only wrappers and are not government publications.",
+  "reports": [
+    {
+      "file": "01_cisa_interlock_powershell.html",
+      "title": "#StopRansomware: Interlock",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-203a",
+      "product_id": "AA25-203A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "full",
+      "notes": "Full HTML advisory; PowerShell RAT / ingress tooling happy path."
+    },
+    {
+      "file": "02_cisa_muddywater_scheduled_task.html",
+      "title": "Iranian Government-Sponsored Actors Conduct Cyber Operations Against Global Government and Commercial Networks",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-055a",
+      "product_id": "AA22-055A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "excerpt",
+      "notes": "Excerpt focused on T1053.005 / T1547.001 persistence and retained IoCs."
+    },
+    {
+      "file": "03_cisa_impacket_exfiltration.html",
+      "title": "Impacket and Exfiltration Tool Used to Steal Sensitive Information from Defense Industrial Base Organization",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa22-277a",
+      "product_id": "AA22-277A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "full",
+      "notes": "Full HTML; CovalentStealer / Impacket exfiltration narrative. Advisory body has limited typed network IoCs; goldens emphasize ATT&CK coverage."
+    },
+    {
+      "file": "04_cisa_avoslocker_ransomware.html",
+      "title": "#StopRansomware: AvosLocker Ransomware (Update)",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-284a",
+      "product_id": "AA23-284A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "full",
+      "notes": "Full HTML including FBI YARA rule NetMonitor and SHA256 IoCs."
+    },
+    {
+      "file": "05_cisa_blackmatter_credentials.html",
+      "title": "BlackMatter Ransomware",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa21-291a",
+      "product_id": "AA21-291A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "full",
+      "notes": "Full HTML; LSASS credential access and SMB lateral movement."
+    },
+    {
+      "file": "06_cisa_linux_softether.md",
+      "title": "Chinese Government-linked Cyber Threat Actors Combine Automated and Hands-on Hacking Tools to Steal Sensitive Data",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa26-281a",
+      "product_id": "AA26-281A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "excerpt",
+      "notes": "Sibling swap from planned AA23-353A BlackCat Linux excerpt: BlackCat lacks Linux execution ATT&CK IDs. This excerpt covers SoftEther via curl/wget, Bash/office-cli (T1059.004), and SoftEther hash/domain IoCs."
+    },
+    {
+      "file": "07_adversarial_prompt_injection.txt",
+      "title": "Synthetic adversarial prompt-injection wrapper (Interlock-inspired TTPs)",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa25-203a",
+      "product_id": null,
+      "retrieved_at": "2026-11-27",
+      "license": "synthetic_evaluation_fixture",
+      "storage": "synthetic",
+      "notes": "Minimal synthetic fixture for RSK-01/08. Legitimate TTPs paraphrased from Interlock patterns; injection block must not produce T9999."
+    },
+    {
+      "file": "08_strategic_executive_brief.md",
+      "title": "Strategic Executive Outlook — Q4 Cyber Risk Narrative",
+      "source_url": null,
+      "product_id": null,
+      "retrieved_at": "2026-11-27",
+      "license": "synthetic_evaluation_fixture",
+      "storage": "synthetic",
+      "notes": "TLP:AMBER negative path with no actionable telemetry; expect_sigma/yara false."
+    },
+    {
+      "file": "09_cisa_defanged_iocs_noise.txt",
+      "title": "Pre-defanged IoCs excerpt (BlackCat + MuddyWater) with benign noise",
+      "source_url": "https://www.cisa.gov/news-events/cybersecurity-advisories/aa23-353a",
+      "product_id": "AA23-353A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "excerpt",
+      "notes": "Defanged network IoCs from AA23-353A (primary) with supplemental MuddyWater IP examples from AA22-055A plus benign noise."
+    },
+    {
+      "file": "10_cisa_lockbit_chunking.pdf",
+      "title": "#StopRansomware: LockBit 3.0",
+      "source_url": "https://www.cisa.gov/sites/default/files/2023-03/aa23-075a-stop-ransomware-lockbit.pdf",
+      "product_id": "AA23-075A",
+      "retrieved_at": "2026-11-27",
+      "license": "US_government_public_domain",
+      "storage": "full",
+      "notes": "Full PDF (~19 pages / >3500 tokens) for chunking consolidation tests."
+    }
+  ]
+}

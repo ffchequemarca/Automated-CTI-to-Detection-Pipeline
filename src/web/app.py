@@ -15,8 +15,8 @@ from src.core.security import SecurityHeadersMiddleware
 from src.persistence.db import Database, init_database
 from src.persistence.jobs import purge_expired_jobs
 from src.persistence.volumes import ensure_data_dirs
-from src.web.routes import health, jobs
-from src.workers.manager import WorkerManager
+from src.web.routes import cti, health, jobs
+from src.workers.manager import LLMFactory, WorkerManager
 
 logger = get_logger(__name__)
 
@@ -47,11 +47,13 @@ def create_app(
     settings: Settings | None = None,
     *,
     enable_workers: bool = True,
+    llm_factory: LLMFactory | None = None,
 ) -> FastAPI:
     """
     Build the FastAPI app.
 
-    ``enable_workers=False`` is used by unit tests that only need the HTTP surface.
+    ``enable_workers=False`` is used by unit tests that only need the HTTP surface;
+    ``llm_factory`` overrides the default NVIDIA client used by workers.
     """
     settings = settings or get_settings()
     configure_logging(settings)
@@ -64,7 +66,7 @@ def create_app(
         retention_task: asyncio.Task[Any] | None = None
 
         if enable_workers:
-            workers = WorkerManager(app.state.db, app.state.settings)
+            workers = WorkerManager(app.state.db, app.state.settings, llm_factory)
             await workers.start()
             app.state.workers = workers
 
@@ -107,5 +109,6 @@ def create_app(
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(jobs.router, prefix="/api/v1")
+    app.include_router(cti.router, prefix="/api/v1")
 
     return app

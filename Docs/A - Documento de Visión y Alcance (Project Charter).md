@@ -43,15 +43,15 @@ Los equipos de defensa cibernética reciben diariamente reportes de amenazas en 
 
 ### Criterios de Éxito (KPIs Verificables — `QA-23`)
 
-Los KPIs se auditan de forma reproducible contra el corpus versionado en [`Docs/evaluation_corpus/`](evaluation_corpus/README.md) (**5 reportes CTI sintéticos** + [`goldens.json`](evaluation_corpus/goldens.json)):
+Los KPIs se auditan de forma reproducible contra el corpus versionado en [`Docs/evaluation_corpus/`](evaluation_corpus/README.md) (**v2.0.0**: advisories CISA públicos + fixtures de borde + [`goldens.json`](evaluation_corpus/goldens.json)):
 
 * **En CI (determinista)**: Se valida el presupuesto local (`< 15 s`), extracción de IoCs, catálogo ATT&CK (`enterprise-attack-16.1`) y validadores Sigma/YARA usando respuestas LLM simuladas (*mock*).
 * **Benchmark pre-release (LLM real)**: Se ejecuta con perfil de referencia `local-ollama/llama3.1:8b` (o equivalente documentado en los resultados).
 
 | Dimensión | Indicador | Meta (MVP v1.0) | Base de Verificación |
 | :--- | :--- | :--- | :--- |
-| **Validez de Reglas Sigma** | Reglas generadas que pasan [pySigma](https://github.com/SigmaHQ/pySigma) + `yaml.safe_load` | >= 95 % | `Docs/evaluation_corpus/` (5 reportes) |
-| **Validez de Reglas YARA** | Reglas generadas que compilan con `yara-python` ([YARA](https://yara.readthedocs.io/)) | >= 95 % | `Docs/evaluation_corpus/` (`04_ransomware_dropper.md` y muestras con binarios) |
+| **Validez de Reglas Sigma** | Reglas generadas que pasan [pySigma](https://github.com/SigmaHQ/pySigma) + `yaml.safe_load` | >= 95 % | `Docs/evaluation_corpus/` (10 reportes, corpus `v2.0.0`) |
+| **Validez de Reglas YARA** | Reglas generadas que compilan con `yara-python` ([YARA](https://yara.readthedocs.io/)) | >= 95 % | `Docs/evaluation_corpus/` (`04_cisa_avoslocker_ransomware.html`, `06_cisa_linux_softether.md`) |
 | **Integridad del Mapeo ATT&CK** | IDs incluidos en reglas y etiquetas `attack.*` presentes en catálogo `enterprise-attack-16.1` | 100 % | Validación determinista + `goldens.json` |
 | **Eficiencia Operativa** | Tiempo local determinista (CI mock) / tiempo total con LLM real | < 15 s local / < 2 min total | Suite CI mock / benchmark `llama3.1:8b` |
 | **Reproducibilidad** | Arranque en host limpio con Docker siguiendo `README.md` | <= 5 pasos | Prueba *smoke* en host limpio |
@@ -130,3 +130,4 @@ flowchart LR
 | 1.1 | 2026-11-25 | Fernan Fortich | Armonización QA v1.0 (`QA-01`, `QA-05`). |
 | 1.2 | 2026-11-25 | Fernan Fortich | Armonización QA v2.0 (`QA-16`, `QA-23`, `QA-27`): separación explícita v1.0 MVP vs v1.1 (Fase 4 vs Fase 5), vinculación al corpus versionado `Docs/evaluation_corpus/` y referencias a `SECURITY.md` y `CONTRIBUTING.md`. |
 | 1.3 | 2026-11-25 | Fernan Fortich | Freeze QA v4.0 (`QA-54`…`QA-60`): IDs `HU-13A`/`HU-13B`/`HU-14` alineados a Sprints 5–7 y Fase 5 desglosada Core/Realtime/Polish. |
+| 1.4 | 2026-11-27 | Fernan Fortich | KPIs alineados al corpus de evaluación `v2.0.0` (advisories CISA públicos + fixtures de borde; fixtures YARA `04`/`06`). |

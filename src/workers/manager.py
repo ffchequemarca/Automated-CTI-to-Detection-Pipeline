@@ -4,28 +4,37 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from src.core.config import Settings
 from src.core.logging import get_logger
+from src.llm.base import LLMClient
+from src.llm.nvidia_client import NvidiaNimClient
+from src.module1_cti.pipeline import run_module1
 from src.persistence.db import Database
 from src.workers.claim import claim_next_job, recover_expired_leases
 
 logger = get_logger(__name__)
 
-# Sprint 1: workers claim jobs but do not run Module 1/2 yet (Sprints 2–3).
-# Claimed jobs remain INGESTING under lease until Module 1 is implemented
-# or the lease expires → INTERRUPTED.
 LEASE_RECOVERY_INTERVAL_SEC = 60
 CLAIM_POLL_INTERVAL_SEC = 2
+
+LLMFactory = Callable[[Settings], LLMClient]
 
 
 class WorkerManager:
     """Tracks active worker tasks and exposes active_workers for /health."""
 
-    def __init__(self, db: Database, settings: Settings) -> None:
+    def __init__(
+        self,
+        db: Database,
+        settings: Settings,
+        llm_factory: LLMFactory | None = None,
+    ) -> None:
         self._db = db
         self._settings = settings
+        self._llm_factory: LLMFactory = llm_factory or NvidiaNimClient
         self._tasks: list[asyncio.Task[Any]] = []
         self._stop = asyncio.Event()
         self._active_ids: set[str] = set()
@@ -77,12 +86,19 @@ class WorkerManager:
                     if job is None:
                         await asyncio.sleep(CLAIM_POLL_INTERVAL_SEC)
                         continue
-                    # Sprint 1 stub: hold lease; Module 1 processing arrives in Sprint 2.
-                    logger.info(
-                        "Worker holding claimed job_id=%s (pipeline stub Sprint 1)",
-                        job["id"],
+                    final_status = await asyncio.to_thread(
+                        run_module1,
+                        self._db,
+                        self._settings,
+                        job,
+                        self._llm_factory(self._settings),
                     )
-                    await asyncio.sleep(CLAIM_POLL_INTERVAL_SEC)
+                    logger.info(
+                        "Worker %s finished job_id=%s status=%s",
+                        worker_id,
+                        job["id"],
+                        final_status,
+                    )
                 except asyncio.CancelledError:
                     raise
                 except Exception:

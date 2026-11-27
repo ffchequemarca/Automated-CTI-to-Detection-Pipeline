@@ -33,6 +33,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libyara9 \
+        libmagic1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 appgroup \
     && mkdir -p /app /data/db /data/uploads /data/rules /data/exports /data/catalogs \

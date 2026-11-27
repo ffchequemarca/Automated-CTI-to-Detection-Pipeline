@@ -100,6 +100,67 @@ def insert_job(
     return job
 
 
+def update_job_stage(
+    db: Database,
+    job_id: str,
+    *,
+    worker_id: str,
+    status: str,
+    current_stage: str,
+    progress_pct: int,
+    release_lease: bool = False,
+    error_message: str | None = None,
+) -> bool:
+    """
+    Advance a leased job, renewing (or releasing) the lease.
+
+    Only the worker holding the lease may write; returns False if the lease was
+    lost (e.g. recovered as INTERRUPTED), so the caller must stop processing.
+    """
+    cursor = db.execute(
+        """
+        UPDATE jobs
+        SET status = ?,
+            current_stage = ?,
+            progress_pct = ?,
+            error_message = ?,
+            worker_id = CASE WHEN ? THEN NULL ELSE worker_id END,
+            leased_at = CASE WHEN ? THEN NULL ELSE CURRENT_TIMESTAMP END,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND worker_id = ?
+        """,
+        (
+            status,
+            current_stage,
+            progress_pct,
+            error_message,
+            release_lease,
+            release_lease,
+            job_id,
+            worker_id,
+        ),
+    )
+    return cursor.rowcount == 1
+
+
+def count_job_children(db: Database, job_id: str) -> dict[str, int]:
+    """Return iocs_count / ttps_count / rules_count for JobDetail."""
+    row = db.execute(
+        """
+        SELECT
+            (SELECT COUNT(*) FROM extracted_iocs WHERE job_id = :id) AS iocs_count,
+            (SELECT COUNT(*) FROM extracted_ttps WHERE job_id = :id) AS ttps_count,
+            (SELECT COUNT(*) FROM detection_rules WHERE job_id = :id) AS rules_count
+        """,
+        {"id": job_id},
+    ).fetchone()
+    return {
+        "iocs_count": int(row["iocs_count"]),
+        "ttps_count": int(row["ttps_count"]),
+        "rules_count": int(row["rules_count"]),
+    }
+
+
 def delete_job(db: Database, settings: Settings, job_id: str) -> None:
     """
     DELETE /jobs cascade: remove SQLite row (ON DELETE CASCADE) + volume files.

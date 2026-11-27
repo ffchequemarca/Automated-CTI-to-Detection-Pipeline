@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import uuid
 from pathlib import Path
 
 from src.core.config import Settings
@@ -28,6 +29,15 @@ def job_rules_dir(settings: Settings, job_id: str) -> Path:
 
 def job_exports_dir(settings: Settings, job_id: str) -> Path:
     return settings.data_dir / "exports" / job_id
+
+
+def save_upload(settings: Settings, job_id: str, data: bytes, ext: str) -> Path:
+    """Persist an upload under an internal UUID name, never the client filename (RSK-02)."""
+    target_dir = job_upload_dir(settings, job_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    path = target_dir / f"{uuid.uuid4()}{ext}"
+    path.write_bytes(data)
+    return path
 
 
 def purge_job_files(settings: Settings, job_id: str) -> None:
