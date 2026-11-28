@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     llm_provider        TEXT,
     llm_model           TEXT,
     cache_hit           INTEGER NOT NULL DEFAULT 0,
+    generate_sigma      INTEGER NOT NULL DEFAULT 1,
+    generate_yara       INTEGER NOT NULL DEFAULT 1,
     attempt_count       INTEGER NOT NULL DEFAULT 0,
     worker_id           TEXT,
     leased_at           TEXT,
@@ -97,6 +99,12 @@ CREATE INDEX IF NOT EXISTS idx_jobs_updated_at
 CREATE INDEX IF NOT EXISTS idx_export_artifacts_status_created
     ON export_artifacts(status, created_at);
 """
+
+# Columns added after the v1.3 baseline; applied with ALTER TABLE on existing databases.
+JOB_COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("generate_sigma", "INTEGER NOT NULL DEFAULT 1"),
+    ("generate_yara", "INTEGER NOT NULL DEFAULT 1"),
+)
 
 # JobStatus values that block DELETE /jobs (Doc D §5.2 — active stages).
 ACTIVE_JOB_STATUSES: frozenset[str] = frozenset(

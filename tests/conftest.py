@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,11 @@ from fastapi.testclient import TestClient
 from src.core.config import Settings, get_settings
 from src.llm.base import LLMClient, LLMClientError
 from src.module1_cti.attack_catalog import clear_catalog_cache
-from src.persistence.db import init_database, reset_database_singleton
-from src.persistence.volumes import ensure_data_dirs
+from src.persistence.db import Database, init_database, reset_database_singleton
+from src.persistence.jobs import insert_job
+from src.persistence.volumes import ensure_data_dirs, save_upload
 from src.web.app import create_app
+from src.workers.claim import claim_next_job
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORPUS_DIR = REPO_ROOT / "Docs" / "evaluation_corpus"
@@ -92,6 +95,107 @@ class FakeLLM(LLMClient):
 
     def stream_complete(self, messages: list[dict[str, Any]], **_: Any) -> Iterator[str]:
         raise LLMClientError("streaming not supported in tests")
+
+
+SIGMA_RULE = r"""title: Encoded PowerShell Download Cradle
+id: llm-provided-id
+status: stable
+description: Detects encoded PowerShell not launched from Explorer.
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: '\powershell.exe'
+    CommandLine|contains: ' -enc '
+  filter:
+    ParentImage|endswith: '\explorer.exe'
+  condition: selection and not filter
+falsepositives:
+  - Administrative scripts
+level: high
+tags:
+  - attack.execution
+  - attack.t1059.001
+"""
+
+YARA_RULE = """rule adv_beacon_loader
+{
+    meta:
+        description = "Loader strings from report"
+        attack = "T1105"
+    strings:
+        $a = "beacon.adv-test.example" ascii wide
+        $b = "stage2_loader.dll" ascii
+    condition:
+        any of them
+}
+"""
+
+BROKEN_YARA_RULE = """rule adv_broken
+{
+    strings:
+        $a = "stage2_loader.dll"
+    condition:
+        $a and $b
+}
+"""
+
+
+def rules_json(*rules: tuple[str, list[str], str]) -> str:
+    """LLM generation response from (title, source_attack_ids, content) tuples."""
+    return json.dumps(
+        {"rules": [{"title": t, "source_attack_ids": ids, "content": c} for t, ids, c in rules]}
+    )
+
+
+def routing_llm(
+    *,
+    extraction: str = '{"ttps": [], "iocs": []}',
+    sigma: str = '{"rules": []}',
+    yara: str = '{"rules": []}',
+    fix: str | list[str] = '{"content": ""}',
+    error: Exception | None = None,
+) -> FakeLLM:
+    """FakeLLM that answers by prompt kind: CTI extraction, Sigma/YARA generation or fix."""
+    fixes = [fix] if isinstance(fix, str) else list(fix)
+
+    def respond(messages: list[dict[str, Any]]) -> str:
+        system = messages[0]["content"]
+        if "writing Sigma rules" in system:
+            return sigma
+        if "writing YARA rules" in system:
+            return yara
+        if "You fix syntax errors" in system:
+            return fixes.pop(0) if len(fixes) > 1 else fixes[0]
+        return extraction
+
+    return FakeLLM(respond, error=error)
+
+
+def queue_job(
+    db: Database, settings: Settings, source: Path | bytes, ext: str, **job_fields: Any
+) -> str:
+    """Store an upload and insert a QUEUED job for it; returns the job id."""
+    job_id = str(uuid.uuid4())
+    data = source if isinstance(source, bytes) else source.read_bytes()
+    path = save_upload(settings, job_id, data, ext)
+    insert_job(
+        db,
+        job_id=job_id,
+        source_filename=f"report{ext}",
+        source_path=str(path),
+        llm_model="test-model",
+        attempt_count=1,
+        **job_fields,
+    )
+    return job_id
+
+
+def claim(db: Database, worker_id: str = "worker-test") -> dict[str, Any]:
+    job = claim_next_job(db, worker_id)
+    assert job is not None
+    return job
 
 
 @pytest.fixture()

@@ -31,6 +31,10 @@ PipelineStage = Literal[
     "module3_export",
 ]
 
+RuleType = Literal["sigma", "yara"]
+
+RuleStatus = Literal["draft", "valid", "invalid", "approved", "rejected"]
+
 IocType = Literal[
     "md5",
     "sha1",
@@ -109,3 +113,22 @@ class CtiExtractionResult(BaseModel):
     job_id: str
     iocs: list[ExtractedIoc]
     ttps: list[ExtractedTtp]
+
+
+class DetectionRule(BaseModel):
+    id: str
+    job_id: str
+    rule_type: RuleType
+    title: str
+    status: RuleStatus
+    attack_tags: list[str] = Field(default_factory=list)
+    source_ttp_ids: list[str]
+    content: str
+    retry_count: int = Field(ge=0, le=5)
+    validation_errors: list[str]
+    updated_at: str
+
+
+class RulesListResponse(BaseModel):
+    job_id: str
+    rules: list[DetectionRule]

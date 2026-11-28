@@ -1,14 +1,13 @@
-"""Module 1 orchestration: QUEUED -> READY_FOR_REVIEW, FAILED handling and lease ownership."""
+"""Module 1 orchestration: QUEUED -> GENERATING_RULES, FAILED handling and lease ownership."""
 
 from __future__ import annotations
 
 import json
 import time
-import uuid
 from pathlib import Path
 
 import pytest
-from conftest import CORPUS_DIR, FakeLLM
+from conftest import CORPUS_DIR, FakeLLM, claim, queue_job, routing_llm
 from fastapi.testclient import TestClient
 
 from src.core.config import Settings
@@ -18,11 +17,9 @@ from src.module1_cti.attack_catalog import clear_catalog_cache
 from src.module1_cti.pipeline import run_module1
 from src.persistence.cti import IocRow, LeaseLostError, replace_cti_results
 from src.persistence.db import Database
-from src.persistence.jobs import get_job, insert_job
-from src.persistence.volumes import save_upload
+from src.persistence.jobs import get_job
 from src.web.app import create_app
 from src.workers import manager
-from src.workers.claim import claim_next_job
 
 LLM_07 = json.dumps(
     {
@@ -38,43 +35,22 @@ LLM_07 = json.dumps(
 )
 
 
-def _queue_job(db: Database, settings: Settings, source: Path | bytes, ext: str) -> str:
-    job_id = str(uuid.uuid4())
-    data = source if isinstance(source, bytes) else source.read_bytes()
-    path = save_upload(settings, job_id, data, ext)
-    insert_job(
-        db,
-        job_id=job_id,
-        source_filename=f"report{ext}",
-        source_path=str(path),
-        llm_model="test-model",
-        attempt_count=1,
-    )
-    return job_id
-
-
-def _claim(db: Database) -> dict:
-    job = claim_next_job(db, "worker-test")
-    assert job is not None
-    return job
-
-
-def test_full_module1_flow_reaches_ready_for_review(
+def test_full_module1_flow_hands_off_to_module2(
     db: Database, settings: Settings, mini_catalog: Path
 ) -> None:
-    job_id = _queue_job(db, settings, CORPUS_DIR / "07_adversarial_prompt_injection.txt", ".txt")
+    job_id = queue_job(db, settings, CORPUS_DIR / "07_adversarial_prompt_injection.txt", ".txt")
     llm = FakeLLM([LLM_07])
 
-    assert run_module1(db, settings, _claim(db), llm) == "READY_FOR_REVIEW"
+    assert run_module1(db, settings, claim(db), llm) == "GENERATING_RULES"
 
     job = get_job(db, job_id)
     assert job is not None
     assert (job["status"], job["current_stage"], job["progress_pct"]) == (
-        "READY_FOR_REVIEW",
-        "module3_review",
-        90,
+        "GENERATING_RULES",
+        "module2_generation",
+        60,
     )
-    assert job["worker_id"] is None and job["leased_at"] is None
+    assert job["worker_id"] == "worker-test" and job["leased_at"] is not None
     assert llm.calls[0]["model"] == "test-model"
 
     ttps = {
@@ -94,9 +70,9 @@ def test_full_module1_flow_reaches_ready_for_review(
 def test_long_pdf_calls_llm_once_per_chunk(
     db: Database, settings: Settings, mini_catalog: Path
 ) -> None:
-    _queue_job(db, settings, CORPUS_DIR / "10_cisa_lockbit_chunking.pdf", ".pdf")
+    queue_job(db, settings, CORPUS_DIR / "10_cisa_lockbit_chunking.pdf", ".pdf")
     llm = FakeLLM()
-    assert run_module1(db, settings, _claim(db), llm) == "READY_FOR_REVIEW"
+    assert run_module1(db, settings, claim(db), llm) == "GENERATING_RULES"
     assert len(llm.calls) >= 2
 
 
@@ -104,12 +80,12 @@ def test_llm_failure_marks_job_failed_without_cti(
     db: Database, settings: Settings, mini_catalog: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     secret = "ACME-CROWN-JEWELS-SERVER"
-    job_id = _queue_job(db, settings, f"{secret} beacon [T1105]".encode(), ".txt")
+    job_id = queue_job(db, settings, f"{secret} beacon [T1105]".encode(), ".txt")
     llm = FakeLLM(error=LLMClientError("Error de comunicación con NVIDIA API: ConnectTimeout"))
 
     silence_cti_loggers(settings)
     with caplog.at_level("DEBUG"):
-        assert run_module1(db, settings, _claim(db), llm) == "FAILED"
+        assert run_module1(db, settings, claim(db), llm) == "FAILED"
 
     job = get_job(db, job_id)
     assert job is not None
@@ -124,8 +100,8 @@ def test_llm_failure_marks_job_failed_without_cti(
 def test_unparseable_report_fails_in_ingestion(
     db: Database, settings: Settings, mini_catalog: Path
 ) -> None:
-    job_id = _queue_job(db, settings, b"%PDF-broken", ".pdf")
-    assert run_module1(db, settings, _claim(db), FakeLLM()) == "FAILED"
+    job_id = queue_job(db, settings, b"%PDF-broken", ".pdf")
+    assert run_module1(db, settings, claim(db), FakeLLM()) == "FAILED"
     job = get_job(db, job_id)
     assert job is not None
     assert job["current_stage"] == "module1_ingestion"
@@ -134,8 +110,8 @@ def test_unparseable_report_fails_in_ingestion(
 
 def test_missing_catalog_fails_job(db: Database, settings: Settings) -> None:
     clear_catalog_cache()
-    job_id = _queue_job(db, settings, b"text [T1105]", ".txt")
-    assert run_module1(db, settings, _claim(db), FakeLLM()) == "FAILED"
+    job_id = queue_job(db, settings, b"text [T1105]", ".txt")
+    assert run_module1(db, settings, claim(db), FakeLLM()) == "FAILED"
     job = get_job(db, job_id)
     assert job is not None
     assert "ATT&CK" in job["error_message"]
@@ -148,8 +124,8 @@ def test_unexpected_error_fails_with_generic_message(
         raise KeyError("secret-cti-value")
 
     monkeypatch.setattr("src.module1_cti.pipeline.extract_iocs", boom)
-    job_id = _queue_job(db, settings, b"text", ".txt")
-    assert run_module1(db, settings, _claim(db), FakeLLM()) == "FAILED"
+    job_id = queue_job(db, settings, b"text", ".txt")
+    assert run_module1(db, settings, claim(db), FakeLLM()) == "FAILED"
     job = get_job(db, job_id)
     assert job is not None
     assert job["error_message"] == "Error interno en Módulo 1 (KeyError)."
@@ -158,8 +134,8 @@ def test_unexpected_error_fails_with_generic_message(
 def test_lost_lease_stops_processing_without_overwriting(
     db: Database, settings: Settings, mini_catalog: Path
 ) -> None:
-    job_id = _queue_job(db, settings, b"text [T1105]", ".txt")
-    job = _claim(db)
+    job_id = queue_job(db, settings, b"text [T1105]", ".txt")
+    job = claim(db)
     db.execute(
         "UPDATE jobs SET status = 'INTERRUPTED', worker_id = NULL WHERE id = ?", (job_id,)
     )
@@ -175,7 +151,7 @@ def test_worker_manager_processes_posted_job_end_to_end(
     settings: Settings, mini_catalog: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(manager, "CLAIM_POLL_INTERVAL_SEC", 0.05)
-    app = create_app(settings, enable_workers=True, llm_factory=lambda _s: FakeLLM([LLM_07]))
+    app = create_app(settings, enable_workers=True, llm_factory=lambda _s: routing_llm(extraction=LLM_07))
     data = (CORPUS_DIR / "07_adversarial_prompt_injection.txt").read_bytes()
     with TestClient(app) as client:
         job_id = client.post(

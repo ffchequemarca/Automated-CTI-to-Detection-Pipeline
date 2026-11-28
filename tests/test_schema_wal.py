@@ -2,8 +2,34 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
+from pathlib import Path
+
 from src.persistence.db import Database
 from src.persistence.jobs import insert_job
+from src.persistence.schema import SCHEMA_SQL
+
+
+def test_migration_adds_generate_flags_to_existing_database(tmp_path: Path) -> None:
+    path = tmp_path / "legacy.sqlite"
+    legacy_schema = re.sub(r"^\s*generate_(sigma|yara)\s.*\n", "", SCHEMA_SQL, flags=re.MULTILINE)
+    conn = sqlite3.connect(path)
+    conn.executescript(legacy_schema)
+    conn.execute(
+        "INSERT INTO jobs (id, source_filename, status, current_stage) "
+        "VALUES ('legacy', 'r.txt', 'QUEUED', 'queue')"
+    )
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    Database(path).close()  # second init is a no-op
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs);")}
+    assert {"generate_sigma", "generate_yara"} <= columns
+    row = db.execute("SELECT generate_sigma, generate_yara FROM jobs WHERE id = 'legacy'").fetchone()
+    assert (row["generate_sigma"], row["generate_yara"]) == (1, 1)
+    db.close()
 
 
 def test_wal_and_foreign_keys_enabled(db: Database) -> None:

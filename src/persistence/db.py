@@ -10,7 +10,7 @@ from pathlib import Path
 
 from src.core.config import Settings, get_settings
 from src.core.logging import get_logger
-from src.persistence.schema import SCHEMA_SQL
+from src.persistence.schema import JOB_COLUMN_MIGRATIONS, SCHEMA_SQL
 
 logger = get_logger(__name__)
 
@@ -51,7 +51,17 @@ class Database:
     def _init_schema(self) -> None:
         with self.connection:
             self.connection.executescript(SCHEMA_SQL)
+        self._migrate()
         logger.info("SQLite schema initialized at %s (WAL)", self.db_path)
+
+    def _migrate(self) -> None:
+        """Idempotently add columns introduced after the baseline schema."""
+        existing = {row["name"] for row in self.connection.execute("PRAGMA table_info(jobs);")}
+        for name, ddl in JOB_COLUMN_MIGRATIONS:
+            if name not in existing:
+                # Identifiers come from the closed JOB_COLUMN_MIGRATIONS constant.
+                self.connection.execute(f"ALTER TABLE jobs ADD COLUMN {name} {ddl};")
+                logger.info("SQLite migration: added jobs.%s", name)
 
     def is_wal_enabled(self) -> bool:
         row = self.connection.execute("PRAGMA journal_mode;").fetchone()

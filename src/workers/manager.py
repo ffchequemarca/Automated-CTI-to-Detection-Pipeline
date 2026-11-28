@@ -11,7 +11,8 @@ from src.core.config import Settings
 from src.core.logging import get_logger
 from src.llm.base import LLMClient
 from src.llm.nvidia_client import NvidiaNimClient
-from src.module1_cti.pipeline import run_module1
+from src.module1_cti.pipeline import HANDOFF_STAGE, run_module1
+from src.module2_rules.pipeline import run_module2
 from src.persistence.db import Database
 from src.workers.claim import claim_next_job, recover_expired_leases
 
@@ -21,6 +22,14 @@ LEASE_RECOVERY_INTERVAL_SEC = 60
 CLAIM_POLL_INTERVAL_SEC = 2
 
 LLMFactory = Callable[[Settings], LLMClient]
+
+
+def process_job(db: Database, settings: Settings, job: dict[str, Any], llm: LLMClient) -> str:
+    """Run Module 1 and, when it hands off in GENERATING_RULES, Module 2."""
+    status = run_module1(db, settings, job, llm)
+    if status == HANDOFF_STAGE[0]:
+        status = run_module2(db, settings, job, llm)
+    return status
 
 
 class WorkerManager:
@@ -87,7 +96,7 @@ class WorkerManager:
                         await asyncio.sleep(CLAIM_POLL_INTERVAL_SEC)
                         continue
                     final_status = await asyncio.to_thread(
-                        run_module1,
+                        process_job,
                         self._db,
                         self._settings,
                         job,

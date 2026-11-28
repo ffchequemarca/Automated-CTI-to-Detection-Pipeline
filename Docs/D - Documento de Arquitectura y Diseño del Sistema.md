@@ -85,6 +85,7 @@ Configuración obligatoria al abrir conexión [`sqlite3`](https://docs.python.or
 
 * **Consistencia `file_path` <-> API `content` (`QA-17`)**: `DETECTION_RULES.file_path` almacena la ruta relativa en `cti_artifacts` (`/data/rules/<job_id>/<rule_id>.yml|.yar`) como fuente de verdad del archivo; la API lee `file_path` y lo expone en el campo `DetectionRule.content` (y al recibir `PATCH`, escribe atómicamente en `file_path` tras validar). `validation_errors_json` y `attack_tags_json` almacenan arreglos JSON serializados que se deserializan como `string[]` en la API.
 * **Integridad referencial y borrado en cascada (`QA-18`)**: Todas las claves foráneas hacia `JOBS.id` (`EXTRACTED_IOCS`, `EXTRACTED_TTPS`, `DETECTION_RULES`, `EXPORT_ARTIFACTS`, `JOB_ATTEMPTS`) y las claves de `RULE_TTP_LINKS` (PK compuesta `(rule_id, ttp_id)`) se declaran con **`ON DELETE CASCADE`**. Al ejecutar `DELETE /api/v1/jobs/{jobId}` (`RF-017`) o la purga diaria por `DATA_RETENTION_DAYS=30`, el servicio borra el registro en `JOBS` (eliminando todas las filas dependientes en cascada) y elimina los directorios/archivos físicos del `job_id` en `/data/uploads`, `/data/rules` y `/data/exports`.
+* **Flags de generación (`RF-006`, `RF-007`)**: `JOBS.generate_sigma` y `JOBS.generate_yara` (`INTEGER NOT NULL DEFAULT 1`, booleanos SQLite) persisten los campos homónimos de `POST /api/v1/jobs`; el Módulo 2 solo invoca al LLM para los tipos de regla habilitados (con ambos en `false`, el trabajo pasa a `READY_FOR_REVIEW` sin reglas). Las bases creadas antes de estas columnas se migran al abrir la conexión de forma idempotente (`PRAGMA table_info(jobs)` y `ALTER TABLE jobs ADD COLUMN` solo para las columnas ausentes).
 
 ```mermaid
 erDiagram
@@ -107,6 +108,8 @@ erDiagram
         string tlp
         string llm_provider
         string llm_model
+        boolean generate_sigma
+        boolean generate_yara
         boolean cache_hit
         integer attempt_count
         string worker_id

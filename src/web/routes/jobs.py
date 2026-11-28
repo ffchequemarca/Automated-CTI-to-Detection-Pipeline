@@ -73,7 +73,7 @@ class _ValidationProblem(Exception):
         super().__init__(detail)
 
 
-def _iso(ts: str | None) -> str:
+def iso_timestamp(ts: str | None) -> str:
     """SQLite CURRENT_TIMESTAMP (UTC, 'YYYY-MM-DD HH:MM:SS') -> RFC 3339."""
     if not ts:
         return ""
@@ -89,8 +89,8 @@ def _job_summary(job: dict[str, Any]) -> dict[str, Any]:
         source_filename=job["source_filename"] or "",
         tlp=job["tlp"],
         attempt_count=max(int(job["attempt_count"] or 0), 1),
-        created_at=_iso(job["created_at"]),
-        updated_at=_iso(job["updated_at"]),
+        created_at=iso_timestamp(job["created_at"]),
+        updated_at=iso_timestamp(job["updated_at"]),
     ).model_dump()
 
 
@@ -189,8 +189,8 @@ async def create_job(request: Request) -> Response:
         if tlp not in TLP_LEVELS:
             raise _ValidationProblem(f"tlp inválido; valores permitidos: {sorted(TLP_LEVELS)}.")
         confirm_external = _form_bool(form, "confirm_external_llm", False)
-        _form_bool(form, "generate_sigma", True)
-        _form_bool(form, "generate_yara", True)
+        generate_sigma = _form_bool(form, "generate_sigma", True)
+        generate_yara = _form_bool(form, "generate_yara", True)
 
         llm_provider = (_form_str(form, "llm_provider") or settings.llm_provider).strip()
         if llm_provider != settings.llm_provider:
@@ -250,6 +250,8 @@ async def create_job(request: Request) -> Response:
             llm_provider=llm_provider,
             llm_model=llm_model,
             attempt_count=1,
+            generate_sigma=generate_sigma,
+            generate_yara=generate_yara,
         )
     except Exception:
         purge_job_files(settings, job_id)

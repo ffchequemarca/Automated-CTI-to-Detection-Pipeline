@@ -60,8 +60,10 @@ def insert_job(
     created_at: str | None = None,
     updated_at: str | None = None,
     error_message: str | None = None,
+    generate_sigma: bool = True,
+    generate_yara: bool = True,
 ) -> dict[str, Any]:
-    """Insert a job row (used by tests and future POST /jobs)."""
+    """Insert a job row (POST /jobs and tests)."""
     jid = job_id or str(uuid.uuid4())
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     created = created_at or now
@@ -72,8 +74,9 @@ def insert_job(
             id, status, current_stage, progress_pct,
             source_filename, source_sha256, source_path, tlp,
             llm_provider, llm_model, attempt_count,
-            worker_id, leased_at, created_at, updated_at, error_message
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            worker_id, leased_at, created_at, updated_at, error_message,
+            generate_sigma, generate_yara
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             jid,
@@ -92,6 +95,8 @@ def insert_job(
             created,
             updated,
             error_message,
+            int(generate_sigma),
+            int(generate_yara),
         ),
     )
     job = get_job(db, jid)
@@ -141,6 +146,53 @@ def update_job_stage(
         ),
     )
     return cursor.rowcount == 1
+
+
+class LeaseLostError(RuntimeError):
+    """Raised when the worker no longer owns the job lease."""
+
+
+Stage = tuple[str, str, int]
+
+
+class LeasedJobTracker:
+    """Stage transitions for a job leased by one worker; every write re-checks ownership."""
+
+    def __init__(self, db: Database, job_id: str, worker_id: str, stage: Stage) -> None:
+        self._db = db
+        self.job_id = job_id
+        self.worker_id = worker_id
+        self.stage = stage
+
+    def advance(self, status: str, current_stage: str, progress: int, *, final: bool = False) -> None:
+        """Move to a new stage (renewing the lease, or releasing it when ``final``)."""
+        if not update_job_stage(
+            self._db,
+            self.job_id,
+            worker_id=self.worker_id,
+            status=status,
+            current_stage=current_stage,
+            progress_pct=progress,
+            release_lease=final,
+        ):
+            raise LeaseLostError(f"Worker {self.worker_id} lost lease on job {self.job_id}")
+        self.stage = (status, current_stage, progress)
+
+    def renew(self) -> None:
+        self.advance(*self.stage)
+
+    def fail(self, message: str) -> bool:
+        """Mark FAILED at the current stage; ``message`` must not contain report content."""
+        return update_job_stage(
+            self._db,
+            self.job_id,
+            worker_id=self.worker_id,
+            status="FAILED",
+            current_stage=self.stage[1],
+            progress_pct=self.stage[2],
+            release_lease=True,
+            error_message=message,
+        )
 
 
 def count_job_children(db: Database, job_id: str) -> dict[str, int]:

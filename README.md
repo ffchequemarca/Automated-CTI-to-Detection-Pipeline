@@ -2,7 +2,7 @@
 
 Pipeline Open Source en [Python](https://docs.python.org/es/3/) asistido por IA (LLMs) para analizar reportes no estructurados de Inteligencia de Amenazas (CTI), extraer TTPs e IoCs mapeados y validados contra [MITRE ATT&CK®](https://attack.mitre.org/) y generar borradores candidatos de reglas [Sigma](https://sigmahq.io/) y [YARA](https://virustotal.github.io/yara/).
 
-> **Estado del repositorio**: **Sprint 2 (EP-02) completado** — Módulo 1: `POST /api/v1/jobs` (XOR `file`/`raw_text`, `<= 20 MB`, gate TLP), parsers `.txt`/`.md`/`.html`/`.pdf`, *chunking* `3000/300`, IoCs con `iocsearcher`/`ioc-fanger` (`value_raw` + `value_defanged`), TTPs vía LLM con delimitadores anti-*Prompt Injection* validados contra ATT&CK `16.1`, `GET /api/v1/jobs/{jobId}` y `GET /api/v1/jobs/{jobId}/cti`. Sobre la base del Sprint 1 (Docker no-root, `127.0.0.1` + CSP, `/health`, SQLite WAL, claim atómico y `DELETE /jobs`). Hasta el Sprint 3 (Módulo 2), los trabajos pasan directamente a `READY_FOR_REVIEW` sin reglas. Siguiente: Sprint 3 (`HU-06`, `HU-07`).
+> **Estado del repositorio**: **Sprint 3 (EP-03) completado** — Módulo 2: el worker encadena Módulo 1 y Módulo 2 hasta `READY_FOR_REVIEW`. Genera reglas Sigma y YARA vía LLM solo a partir de TTPs válidos (`RULE_TTP_LINKS`), con post-proceso determinista (`id` UUID nuevo, `status: experimental`, *tags* `attack.*` recalculados; IDs inexistentes como `T9999` nunca llegan a reglas). Validación determinista con `yaml.safe_load` + `pySigma` y `yara-python` (`includes` deshabilitados), autocorrección acotada por `MAX_RULE_RETRIES` (techo 5), *linting* `overbroad:` bloqueante (la regla queda `invalid` y no se envía a autocorrección), flags `generate_sigma`/`generate_yara` persistidos y `GET /api/v1/jobs/{jobId}/rules`. Sobre Sprint 2 (Módulo 1: ingesta, IoCs, TTPs contra ATT&CK `16.1`, `GET /cti`) y Sprint 1 (Docker no-root, `127.0.0.1` + CSP, `/health`, SQLite WAL, claim atómico y `DELETE /jobs`). Siguiente: Sprint 4 (Módulo 3: revisión HITL y exportación).
 
 > **Política de seguridad (*Human-in-the-Loop*)**: Las reglas Sigma y YARA generadas por este pipeline son **artefactos candidatos** validados sintácticamente que requieren revisión, afinamiento (*tuning*) y aprobación explícita de un analista antes de desplegarse en entornos SIEM o EDR productivos.
 
@@ -18,11 +18,13 @@ python -m src           # escucha en 127.0.0.1:8000
 
 El catálogo ATT&CK fijado (`ATTACK_CATALOG_VERSION=enterprise-attack-16.1`) debe existir en `$DATA_DIR/catalogs/enterprise-attack-16.1.json` (bundle STIX 2.1 oficial; ver *runbook* en Doc D §4.2). Con Docker, cópialo al volumen `cti_catalogs` (por ejemplo `docker cp enterprise-attack-16.1.json cti-detection-pipeline:/data/catalogs/`).
 
-Analizar un reporte (Módulo 1) y consultar resultados:
+Analizar un reporte (Módulos 1 y 2) y consultar resultados:
 
 ```bash
 # Archivo (.txt, .md, .html, .pdf; máx. 20 MB). TLP:AMBER/RED con LLM externo exige confirm_external_llm=true.
+# generate_sigma / generate_yara (por defecto true) eligen qué reglas generar.
 curl -s -F "file=@Docs/evaluation_corpus/09_cisa_defanged_iocs_noise.txt" -F "tlp=TLP:CLEAR" \
+  -F "generate_yara=false" \
   http://127.0.0.1:8000/api/v1/jobs            # 202 + Location: /api/v1/jobs/{jobId}
 
 # O texto pegado
@@ -30,7 +32,13 @@ curl -s -F "raw_text=Beacon to 5.199.168[.]24 [T1105]" http://127.0.0.1:8000/api
 
 curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}       # estado y progreso (polling)
 curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}/cti   # IoCs + TTPs (409 cti-not-ready mientras extrae)
+
+# Reglas Sigma/YARA con contenido, estado (valid/invalid), retry_count, validation_errors
+# y source_ttp_ids (trazabilidad inversa: linked_rule_ids en /cti). Filtros opcionales.
+curl -s "http://127.0.0.1:8000/api/v1/jobs/{jobId}/rules?rule_type=sigma&status=valid"
 ```
+
+Los avisos con prefijo `overbroad:` en `validation_errors` marcan reglas demasiado amplias (por ejemplo, solo `Image|endswith: powershell.exe` o condición YARA `true`): quedan `invalid` hasta que un analista las acote.
 
 Con Docker (imagen no-root `appuser`, cuotas CPU/RAM, volúmenes híbridos):
 

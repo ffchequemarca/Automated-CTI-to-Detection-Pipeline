@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from src.core.logging import get_logger
 from src.llm.base import LLMClient
+from src.llm.json_output import LLMOutputError, parse_json_object
 from src.module1_cti.attack_catalog import ATTACK_ID_PATTERN, AttackCatalog
 from src.module1_cti.iocs import excerpt
 from src.module1_cti.prompts import build_messages
@@ -21,7 +20,6 @@ from src.web.schemas import IocType
 logger = get_logger(__name__)
 
 ATTACK_MENTION = re.compile(r"\bT\d{4}(?:\.\d{3})?\b")
-_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 MAX_EXCERPT_CHARS = 300
 
 
@@ -54,14 +52,11 @@ class ExtractionResult:
 
 def parse_llm_json(content: str) -> LlmExtraction:
     """Parse the first JSON object in the model output, tolerating fences and <think> blocks."""
-    text = _THINK_BLOCK.sub("", content)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        raise TtpExtractionError("La respuesta del LLM no contiene un objeto JSON.")
     try:
-        payload: Any = json.loads(text[start : end + 1])
-        return LlmExtraction.model_validate(payload)
-    except (json.JSONDecodeError, ValidationError) as exc:
+        return LlmExtraction.model_validate(parse_json_object(content))
+    except LLMOutputError as exc:
+        raise TtpExtractionError(str(exc)) from exc
+    except ValidationError as exc:
         raise TtpExtractionError("La respuesta del LLM no cumple el esquema JSON esperado.") from exc
 
 

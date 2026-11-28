@@ -8,10 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.persistence.db import Database
-
-
-class LeaseLostError(RuntimeError):
-    """Raised when the worker no longer owns the job lease."""
+from src.persistence.jobs import LeaseLostError
 
 
 @dataclass(frozen=True)
@@ -86,6 +83,26 @@ def replace_cti_results(
                 for ttp in ttps
             ],
         )
+
+
+def load_cti_rows(db: Database, job_id: str) -> tuple[list[IocRow], list[TtpRow]]:
+    """Module 1 output as row objects (input for Module 2 generation)."""
+    iocs = [
+        IocRow(r["ioc_type"], r["value_raw"], r["value_defanged"] or r["value_raw"],
+               r["source_excerpt"])
+        for r in db.execute(
+            "SELECT * FROM extracted_iocs WHERE job_id = ? ORDER BY ioc_type, value_raw",
+            (job_id,),
+        )
+    ]
+    ttps = [
+        TtpRow(r["attack_id"], r["tactic"] or "", r["technique_name"] or "",
+               bool(r["is_valid_attack_id"]), r["source_excerpt"] or "")
+        for r in db.execute(
+            "SELECT * FROM extracted_ttps WHERE job_id = ? ORDER BY attack_id", (job_id,)
+        )
+    ]
+    return iocs, ttps
 
 
 def get_cti_results(db: Database, job_id: str) -> dict[str, Any]:

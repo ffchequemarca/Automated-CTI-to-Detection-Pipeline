@@ -15,7 +15,7 @@ from src.core.security import SecurityHeadersMiddleware
 from src.persistence.db import Database, init_database
 from src.persistence.jobs import purge_expired_jobs
 from src.persistence.volumes import ensure_data_dirs
-from src.web.routes import cti, health, jobs
+from src.web.routes import cti, health, jobs, rules
 from src.workers.manager import LLMFactory, WorkerManager
 
 logger = get_logger(__name__)
@@ -110,5 +110,6 @@ def create_app(
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(jobs.router, prefix="/api/v1")
     app.include_router(cti.router, prefix="/api/v1")
+    app.include_router(rules.router, prefix="/api/v1")
 
     return app

@@ -33,6 +33,9 @@ pipeline = [
     "iocsearcher>=3.1.0,<4.0.0",
     "ioc-fanger>=5.0.0,<6.0.0",
     "pySigma>=0.11.0,<1.0.0",
+    # pyparsing 3.3 nests NOT conditions in ParseResults, which pySigma 0.11 does not
+    # traverse (false DanglingDetectionIssue on "selection and not filter").
+    "pyparsing>=3.1.0,<3.3.0",
     "yara-python>=4.5.0,<5.0.0",
 ]
 dev = [
@@ -40,6 +43,7 @@ dev = [
     "pytest-cov>=5.0.0,<6.0.0",
     "ruff>=0.7.0,<1.0.0",
     "mypy>=1.12.0,<2.0.0",
+    "types-PyYAML>=6.0.12,<7.0.0",
     "bandit>=1.7.10,<2.0.0",
 ]
 # Convenience meta-extra for full local/Docker installs.
@@ -59,7 +63,7 @@ line-length = 100
 target-version = "py310"
 
 [[tool.mypy.overrides]]
-module = ["ioc_fanger", "iocsearcher.*"]
+module = ["ioc_fanger", "iocsearcher.*", "yara"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
