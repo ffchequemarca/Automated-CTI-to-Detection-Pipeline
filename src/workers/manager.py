@@ -1,4 +1,4 @@
-"""In-process background worker manager (MAX_WORKERS, lease recovery loop)."""
+"""In-process background worker manager: analysis jobs, then exports (MAX_WORKERS, lease recovery)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from src.llm.base import LLMClient
 from src.llm.nvidia_client import NvidiaNimClient
 from src.module1_cti.pipeline import HANDOFF_STAGE, run_module1
 from src.module2_rules.pipeline import run_module2
+from src.module3_export.pipeline import run_export
 from src.persistence.db import Database
-from src.workers.claim import claim_next_job, recover_expired_leases
+from src.workers.claim import claim_next_export, claim_next_job, recover_expired_leases
 
 logger = get_logger(__name__)
 
@@ -92,22 +93,34 @@ class WorkerManager:
             while not self._stop.is_set():
                 try:
                     job = await asyncio.to_thread(claim_next_job, self._db, worker_id)
-                    if job is None:
-                        await asyncio.sleep(CLAIM_POLL_INTERVAL_SEC)
+                    if job is not None:
+                        final_status = await asyncio.to_thread(
+                            process_job,
+                            self._db,
+                            self._settings,
+                            job,
+                            self._llm_factory(self._settings),
+                        )
+                        logger.info(
+                            "Worker %s finished job_id=%s status=%s",
+                            worker_id,
+                            job["id"],
+                            final_status,
+                        )
                         continue
-                    final_status = await asyncio.to_thread(
-                        process_job,
-                        self._db,
-                        self._settings,
-                        job,
-                        self._llm_factory(self._settings),
-                    )
-                    logger.info(
-                        "Worker %s finished job_id=%s status=%s",
-                        worker_id,
-                        job["id"],
-                        final_status,
-                    )
+                    artifact = await asyncio.to_thread(claim_next_export, self._db, worker_id)
+                    if artifact is not None:
+                        export_status = await asyncio.to_thread(
+                            run_export, self._db, self._settings, artifact
+                        )
+                        logger.info(
+                            "Worker %s finished export_id=%s status=%s",
+                            worker_id,
+                            artifact["id"],
+                            export_status,
+                        )
+                        continue
+                    await asyncio.sleep(CLAIM_POLL_INTERVAL_SEC)
                 except asyncio.CancelledError:
                     raise
                 except Exception:

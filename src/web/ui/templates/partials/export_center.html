@@ -1,0 +1,99 @@
+<div id="export-center"{% if export_polling %} hx-get="/ui/jobs/{{ job.id }}/exports" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% include "partials/message.html" %}
+
+  <div class="export-summary">
+    <div>
+      <small>Reglas aprobadas</small>
+      <strong>{{ '%02d' | format(approved_total) }}</strong>
+      <span>{{ approved_sigma }} Sigma · {{ approved_yara }} YARA</span>
+    </div>
+    <div>
+      <small>Política MVP</small>
+      <strong>Solo approved</strong>
+      <span>only_approved_rules=true</span>
+    </div>
+    <div>
+      <small>Artefactos</small>
+      <strong>{{ '%02d' | format(artifacts | length) }}</strong>
+      <span>Historial del trabajo</span>
+    </div>
+  </div>
+  {% if approved_total == 0 %}
+  <div class="alert warn" role="status">
+    <span class="alert-title">No hay reglas aprobadas</span>
+    El artefacto incluirá solo la inteligencia CTI (TTPs e IoCs) sin reglas de detección.
+    <a href="/jobs/{{ job.id }}/rules">Revisar reglas</a>.
+  </div>
+  {% endif %}
+
+  <section class="export-generate-card" aria-labelledby="generate-title">
+    <div class="pane-heading">
+      <div><span class="section-number">A</span><h2 id="generate-title">Generar exportación</h2></div>
+      <span>Job → EXPORTING → COMPLETED</span>
+    </div>
+    {% if job.status == 'EXPORTING' %}
+    <div class="alert warn" role="status">
+      <span class="alert-title">Exportación en curso</span>
+      Ya hay una exportación activa. Espere a que termine para generar otro artefacto.
+    </div>
+    {% elif not can_export %}
+    <div class="alert" role="status">
+      La exportación está disponible en READY_FOR_REVIEW o COMPLETED (status={{ job.status }}).
+    </div>
+    {% endif %}
+    <form action="/ui/jobs/{{ job.id }}/exports" method="post"
+          hx-post="/ui/jobs/{{ job.id }}/exports" hx-target="#export-center" hx-swap="outerHTML">
+      <div class="export-formats">
+        <p class="export-formats-label">Disponibles (v1.0)</p>
+        {% for fmt in formats if fmt.enabled %}
+        <label>
+          <input type="radio" name="format" value="{{ fmt.value }}"{% if loop.first %} checked{% endif %}{% if not can_export %} disabled{% endif %}>
+          {{ fmt.label }}
+        </label>
+        {% endfor %}
+      </div>
+      <div class="export-formats disabled-formats">
+        <p class="export-formats-label">Próximamente (v1.1)</p>
+        {% for fmt in formats if not fmt.enabled %}
+        <label class="disabled">
+          <input type="radio" name="format" value="{{ fmt.value }}" disabled> {{ fmt.label }} (v1.1)
+        </label>
+        {% endfor %}
+      </div>
+      <input type="hidden" name="only_approved_rules" value="true">
+      <label class="export-policy">
+        <input type="checkbox" checked disabled> Incluir únicamente reglas "approved" (obligatorio en v1.0)
+      </label>
+      <button class="primary-button" type="submit"{% if not can_export %} disabled{% endif %}>Generar artefacto {{ icons.icon('arrow', 16) }}</button>
+    </form>
+  </section>
+
+  <section class="export-artifacts-card" aria-labelledby="artifacts-title">
+    <div class="pane-heading">
+      <div><span class="section-number">B</span><h2 id="artifacts-title">Artefactos del trabajo</h2></div>
+      <span>{{ job.status }}</span>
+    </div>
+    <div class="export-table">
+      <div class="export-row export-header">
+        <span>Formato</span><span>Estado</span><span>Generado</span><span>Contenido</span><span></span>
+      </div>
+      {% for artifact in artifacts %}
+      <div class="export-row">
+        <span class="export-format">{{ artifact.format | upper }}</span>
+        <span class="export-status status-{{ artifact.status | lower }}">{{ artifact.status }}</span>
+        <span>{{ artifact.created_raw | utc }}</span>
+        <span>{{ format_contents.get(artifact.format, '-') }}</span>
+        {% if artifact.download_url %}
+        <a class="outline-button" href="{{ artifact.download_url }}" download>Descargar</a>
+        {% elif artifact.status in ('QUEUED', 'PROCESSING') %}
+        <span>Generando…</span>
+        {% else %}
+        <span>-</span>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="empty-note">Aún no hay artefactos para este trabajo.</p>
+      {% endfor %}
+    </div>
+  </section>
+</div>

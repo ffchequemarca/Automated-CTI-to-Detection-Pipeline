@@ -1,0 +1,9 @@
+<div class="workspace-toolbar">
+  <a class="back-link" href="/">{{ icons.icon('back', 16) }} Volver al dashboard</a>
+  <div class="job-identity">
+    <span>{{ job.source_filename or job.id }}</span>
+    <span class="tlp-badge {{ job.tlp | tlp_class }}">{{ job.tlp }}</span>
+    <span>Intento #{{ [job.attempt_count or 1, 1] | max }}</span>
+    <span class="status-badge status-{{ job.status }}"><span></span>{{ job.status }}</span>
+  </div>
+</div>

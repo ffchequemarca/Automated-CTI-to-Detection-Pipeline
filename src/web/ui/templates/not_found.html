@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}No encontrado{% endblock %}
+{% block content %}
+<main class="workspace-page">
+  <div class="alert error" role="alert">
+    <span class="alert-title">Trabajo no encontrado</span>
+    No existe el trabajo <code>{{ job_id }}</code>. <a href="/">Volver al dashboard</a>.
+  </div>
+</main>
+{% endblock %}

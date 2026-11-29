@@ -39,14 +39,16 @@ def run_module1(db: Database, settings: Settings, job: dict[str, Any], llm: LLMC
         tracker.advance("EXTRACTING_CTI", "module1_extraction", 35)
         catalog = load_catalog(settings)
         iocs = extract_iocs(text)
-        result = extract_ttps(
-            text,
-            chunks,
-            llm,
-            catalog,
-            model=job.get("llm_model"),
-            on_chunk_done=lambda _done, _total: tracker.renew(),
-        )
+        tracker.renew()
+        with tracker.hold():
+            result = extract_ttps(
+                text,
+                chunks,
+                llm,
+                catalog,
+                model=job.get("llm_model"),
+                on_chunk_done=lambda _done, _total: tracker.renew(),
+            )
         iocs = merge_llm_iocs(text, iocs, result.ioc_candidates)
         replace_cti_results(db, job_id, tracker.worker_id, iocs, result.ttps)
 

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Progreso{% endblock %}
+{% block content %}
+<main class="workspace-page">
+  <div id="flash" aria-live="polite">{% include "partials/message.html" %}</div>
+  {% include "partials/job_status.html" %}
+</main>
+{% endblock %}

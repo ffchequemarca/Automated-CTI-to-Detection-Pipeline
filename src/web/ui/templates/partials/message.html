@@ -1,0 +1,6 @@
+{% if message %}
+<div class="alert {{ message.kind }}" role="{{ 'alert' if message.kind == 'error' else 'status' }}">
+  <span class="alert-title">{{ message.title }}</span>
+  {{ message.detail }}
+</div>
+{% endif %}

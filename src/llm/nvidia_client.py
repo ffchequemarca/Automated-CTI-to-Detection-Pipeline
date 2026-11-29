@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -48,6 +49,7 @@ class NvidiaNimClient(LLMClient):
                 self._settings.llm_temperature if temperature is None else temperature
             ),
             "top_p": self._settings.llm_top_p,
+            "reasoning_effort": self._settings.llm_reasoning_effort,
         }
 
     def complete(
@@ -58,31 +60,39 @@ class NvidiaNimClient(LLMClient):
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> str:
-        """Run a non-streaming completion against NVIDIA API Catalog."""
-        headers = self._build_headers(stream=False)
-        payload = self._build_payload(
-            messages,
-            stream=False,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        try:
-            with httpx.Client(timeout=self._settings.llm_timeout_sec) as client:
-                response = client.post(
-                    self._settings.nvidia_invoke_url,
-                    headers=headers,
-                    json=payload,
-                )
-                response.raise_for_status()
-                data = response.json()
-        except httpx.HTTPError as exc:
-            raise LLMClientError(f"Error de comunicación con NVIDIA API: {type(exc).__name__}") from exc
+        """Completion assembled from the SSE stream.
 
+        A non-streaming body arrives only after the model finishes, so a long
+        generation trips the read timeout. Streaming keeps that timeout as the
+        idle gap between tokens.
+        """
+        parts: list[str] = []
+        finish_reason: str | None = None
         try:
-            return str(data["choices"][0]["message"]["content"])
-        except (KeyError, IndexError, TypeError) as exc:
-            raise LLMClientError("Respuesta inesperada del endpoint de NVIDIA API.") from exc
+            for line in self.stream_complete(
+                messages, model=model, temperature=temperature, max_tokens=max_tokens
+            ):
+                piece, finish = _parse_stream_delta(line)
+                if piece:
+                    parts.append(piece)
+                if finish:
+                    finish_reason = finish
+        except LLMClientError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, httpx.HTTPError):
+                raise LLMClientError(
+                    f"Error de comunicación con NVIDIA API: {type(cause).__name__}"
+                ) from cause
+            raise
+        text = "".join(parts).strip()
+        if not text:
+            if finish_reason == "length":
+                raise LLMClientError(
+                    "Respuesta vacía de NVIDIA API: el presupuesto de tokens "
+                    "se agotó durante el razonamiento."
+                )
+            raise LLMClientError("Respuesta vacía del endpoint de NVIDIA API.")
+        return text
 
     def stream_complete(
         self,
@@ -117,3 +127,31 @@ class NvidiaNimClient(LLMClient):
                         yield line
         except httpx.HTTPError as exc:
             raise LLMClientError(f"Error en streaming con NVIDIA API: {type(exc).__name__}") from exc
+
+
+def _parse_stream_delta(line: str) -> tuple[str, str | None]:
+    """Return ``(content_piece, finish_reason)`` from one SSE line.
+
+    Reasoning tokens arrive on ``reasoning_content`` and are not part of the answer.
+    """
+    if not line.startswith("data:"):
+        return "", None
+    data = line[5:].strip()
+    if not data or data == "[DONE]":
+        return "", None
+    try:
+        event = json.loads(data)
+    except json.JSONDecodeError:
+        return "", None
+    choices = event.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return "", None
+    choice = choices[0]
+    finish = choice.get("finish_reason")
+    finish_reason = finish if isinstance(finish, str) else None
+    delta = choice.get("delta")
+    if not isinstance(delta, dict):
+        return "", finish_reason
+    content = delta.get("content")
+    piece = content if isinstance(content, str) else ""
+    return piece, finish_reason

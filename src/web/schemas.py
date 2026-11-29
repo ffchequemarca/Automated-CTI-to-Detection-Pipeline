@@ -80,6 +80,13 @@ class JobSummary(BaseModel):
     updated_at: str
 
 
+class JobListResponse(BaseModel):
+    total: int = Field(ge=0)
+    limit: int
+    offset: int
+    items: list[JobSummary]
+
+
 class JobDetail(JobSummary):
     source_sha256: str
     llm_provider: str
@@ -132,3 +139,32 @@ class DetectionRule(BaseModel):
 class RulesListResponse(BaseModel):
     job_id: str
     rules: list[DetectionRule]
+
+
+class RuleUpdateRequest(BaseModel):
+    content: str | None = None
+    status: Literal["approved", "rejected", "draft"] | None = None
+
+
+ExportFormat = Literal["md", "json", "zip", "html", "pdf"]
+
+ExportStatus = Literal["QUEUED", "PROCESSING", "READY", "FAILED"]
+
+
+class ExportRequest(BaseModel):
+    format: ExportFormat
+    only_approved_rules: bool = True
+
+
+class ExportArtifact(BaseModel):
+    id: str
+    job_id: str
+    format: ExportFormat
+    status: ExportStatus
+    download_url: str | None = None
+    created_at: str
+
+
+class ExportsListResponse(BaseModel):
+    job_id: str
+    exports: list[ExportArtifact]

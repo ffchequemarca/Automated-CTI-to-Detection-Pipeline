@@ -71,8 +71,8 @@ Automated-CTI-to-Detection-Pipeline/
 │   ├── llm/                     # Adaptadores LLM (local / API externa) y caché (v1.1)
 │   ├── module1_cti/             # Parsers, chunking 3000/300, IoCs, TTPs y ATT&CK 16.1
 │   ├── module2_rules/           # Generadores Sigma/YARA, pySigma, yara-python, auto-fix
-│   ├── module3_export/          # MD/JSON/ZIP (v1.0) y WeasyPrint aislado (v1.1)
-│   ├── web/                     # FastAPI + HTMX + vistas HITL (Pantallas 1–5)
+│   ├── module3_export/          # snapshot (reglas approved + CTI defanged), generadores MD/JSON/ZIP y run_export (v1.0); WeasyPrint aislado (v1.1)
+│   ├── web/                     # FastAPI (routes/ API) + ui/ (Jinja2, HTMX 2.0.11 local, app.css/app.js) — Pantallas 1–5
 │   └── cli/                     # CLI desatendida (v1.1 / HU-12)
 └── tests/                       # Unit, integración, seguridad y evaluación corpus
 ```
@@ -239,6 +239,7 @@ RETURNING *;
 COMMIT;
 ```
 
+* **Bucle único de *worker* (análisis + exportación)**: Cada uno de los `MAX_WORKERS` *workers* del `WorkerManager` intenta primero `claim_next_job`, que ejecuta Módulos 1 y 2 hasta `READY_FOR_REVIEW`. Si no hay trabajos `QUEUED`, prueba `claim_next_export` y ejecuta `run_export`. Esa función genera el artefacto a partir de una instantánea (solo reglas `approved`, CTI defanged), lo publica con escritura atómica y después llama a `restore_job_after_export` (`src/persistence/exports.py`). Esta deja el trabajo en `COMPLETED` si hay algún artefacto `READY`; si no, en `READY_FOR_REVIEW`. Un *worker* que pierde el *lease* recibe `INTERRUPTED` y no publica archivo.
 * **Recuperación ante cierre abrupto o *lease* expirado (`QA-50`)**: Al iniciar el contenedor (y periódicamente cada `60 s`):
   * **Etapas de análisis (`INGESTING`, `EXTRACTING_CTI`, `GENERATING_RULES`, `VALIDATING_RULES`)**: Si `leased_at` supera `WORKER_LEASE_TIMEOUT_SEC` (`300 s`) o el `worker_id` ya no está activo, el trabajo pasa a `INTERRUPTED` y se registra en `JOB_ATTEMPTS`.
   * **Etapa de exportación (`EXPORTING`) — Recuperación *export-only***: Si un artefacto en `PROCESSING` supera el *lease* o el contenedor se reinicia, se marca únicamente el registro afectado de `EXPORT_ARTIFACTS` como `FAILED` y se restaura `JOBS.status` a `READY_FOR_REVIEW` (o `COMPLETED` si existe otro artefacto `READY`), **sin** pasar el trabajo a `INTERRUPTED` ni borrar los resultados de Módulo 1/2 ni las reglas aprobadas en HITL.
@@ -276,7 +277,7 @@ La UI renderiza su estado principal a partir de `JobStatus`, mientras `PipelineS
 | :--- | :--- | :---: | :---: |
 | `fastapi`, `beautifulsoup4`, `markdown-it-py`, `PyYAML`, [`iocsearcher`](https://github.com/malicialab/iocsearcher), [`ioc-fanger`](https://github.com/ioc-fang/ioc-fanger) | MIT | Sí | v1.0 |
 | `uvicorn`, `jinja2`, `pypdf` | BSD-3-Clause | Sí | v1.0 |
-| `htmx` | BSD-2-Clause | Sí | v1.0 |
+| `htmx` 2.0.11 (vendorizado en `src/web/ui/static/js/htmx.min.js`, licencia en `htmx.LICENSE.txt`; sin CDN) | 0BSD | Sí | v1.0 |
 | `yara-python` | Apache-2.0 | Sí | v1.0 |
 | `pySigma` | LGPL-2.1 (dependencia externa dinámica) | Sí | v1.0 |
 | `WeasyPrint` | BSD-3-Clause | Sí | v1.1 |
@@ -289,3 +290,4 @@ La UI renderiza su estado principal a partir de `JobStatus`, mientras `PipelineS
 | 1.1 | 2026-11-25 | Fernan Fortich | Armonización QA v1.0 (`EXPORTING`, `RULE_TTP_LINKS`, `ADR-006`). |
 | 1.2 | 2026-11-25 | Fernan Fortich | Armonización QA v2.0 (`QA-17`..`QA-22`, `QA-27`, `QA-31`, `QA-33`, `QA-36`, `QA-40`, `QA-43`): ER alineado 1:1 con OpenAPI (`ON DELETE CASCADE`, `JOB_ATTEMPTS`, `file_path` <-> `content`), SQL de claim atómico + lease `300s`, bloqueos `409` en `EXPORTING`, runbook ATT&CK, inventario de licencias y `ADR-007` (sin authN en loopback). |
 | 1.3 | 2026-11-25 | Fernan Fortich | Freeze QA v4.0 (`QA-54`): alineación explícita a OpenAPI `v1.2.1` y registro de claim export / `retention_purge_loop` / recovery export-only (`QA-49`…`QA-51`). |
+| 1.4 | 2026-11-28 | Fernan Fortich | Sprint 4 (MVP v1.0): paquete `module3_export`, bucle único de *worker* análisis + exportación con `restore_job_after_export`, UI `src/web/ui/` y licencia de HTMX 2.x corregida a 0BSD. |

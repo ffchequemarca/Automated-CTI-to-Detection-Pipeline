@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from src.module2_rules.validators import load_sigma_document
+from src.module1_cti.attack_catalog import AttackCatalog
+from src.module2_rules.validators import load_sigma_document, validate_rule
 
 OVERBROAD_PREFIX = "overbroad:"
 
@@ -147,3 +148,9 @@ def lint_rule(rule_type: str, content: str) -> list[str]:
 
 def is_overbroad_finding(message: str) -> bool:
     return message.startswith(OVERBROAD_PREFIX)
+
+
+def rule_findings(rule_type: str, content: str, catalog: AttackCatalog) -> list[str]:
+    """Validator errors, or overbroad findings when the rule is syntactically valid."""
+    errors = validate_rule(rule_type, content, catalog)
+    return errors or lint_rule(rule_type, content)

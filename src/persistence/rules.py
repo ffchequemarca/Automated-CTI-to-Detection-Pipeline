@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -118,10 +118,110 @@ def replace_rules(
     return [rule_id for rule_id, _, _ in written]
 
 
-def _read_rule_content(settings: Settings, job_id: str, file_path: str) -> str:
+class RuleNotFoundError(Exception):
+    """Raised when the rule does not exist or belongs to another job."""
+
+
+class RuleEditLockedError(Exception):
+    """Raised when the job state forbids HITL edits (EXPORTING or not yet reviewable)."""
+
+    def __init__(self, job_status: str) -> None:
+        self.job_status = job_status
+        super().__init__(f"Rule edits not allowed while job status={job_status}")
+
+
+class InvalidRuleError(Exception):
+    """Raised when approval is requested for a rule with validation findings."""
+
+    def __init__(self, errors: list[str]) -> None:
+        self.errors = errors
+        super().__init__("; ".join(errors))
+
+
+RuleValidator = Callable[[str, str], list[str]]
+
+REVIEWABLE_JOB_STATUSES: frozenset[str] = frozenset({"READY_FOR_REVIEW", "COMPLETED"})
+
+
+def update_rule(
+    db: Database,
+    settings: Settings,
+    job_id: str,
+    rule_id: str,
+    *,
+    content: str | None,
+    status: str | None,
+    validate: RuleValidator,
+) -> dict[str, Any]:
+    """HITL edit (Doc E §4): revalidate, approve, reject or reopen a rule.
+
+    ``validate(rule_type, content)`` returns validator + overbroad findings. Content-only
+    edits become ``valid``/``invalid``; ``approved`` requires zero findings.
+    """
+    row = db.execute(
+        "SELECT * FROM detection_rules WHERE id = ? AND job_id = ?", (rule_id, job_id)
+    ).fetchone()
+    if row is None:
+        raise RuleNotFoundError(rule_id)
+
+    text = content if content is not None else _read_rule_content(settings, job_id, row["file_path"])
+    errors: list[str] | None = None
+    if content is not None or status == "approved":
+        errors = validate(row["rule_type"], text)
+    if status == "approved" and errors:
+        raise InvalidRuleError(errors)
+    new_status = status or ("invalid" if errors else "valid")
+
+    with db.immediate_transaction() as conn:
+        job = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if job is None:
+            raise RuleNotFoundError(rule_id)
+        if job["status"] not in REVIEWABLE_JOB_STATUSES:
+            raise RuleEditLockedError(job["status"])
+        if content is not None:
+            path = _safe_rule_path(settings, job_id, row["file_path"])
+            if path is None:
+                raise RuleNotFoundError(rule_id)
+            write_rule_file(path, content)
+        conn.execute(
+            """
+            UPDATE detection_rules
+            SET status = ?,
+                validation_errors_json = COALESCE(?, validation_errors_json),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """,
+            (new_status, None if errors is None else json.dumps(errors), rule_id),
+        )
+    logger.info("Rule updated job_id=%s rule_id=%s status=%s", job_id, rule_id, new_status)
+    return list_rules(db, settings, job_id, rule_id=rule_id)[0]
+
+
+def count_rules_by_type(db: Database, job_ids: list[str]) -> dict[str, dict[str, int]]:
+    """{job_id: {"sigma": n, "yara": m}} for the given jobs (history S/Y column)."""
+    counts: dict[str, dict[str, int]] = {job_id: {"sigma": 0, "yara": 0} for job_id in job_ids}
+    if not job_ids:
+        return counts
+    placeholders = ",".join("?" for _ in job_ids)
+    rows = db.execute(
+        "SELECT job_id, rule_type, COUNT(*) AS n FROM detection_rules "  # nosec B608
+        f"WHERE job_id IN ({placeholders}) GROUP BY job_id, rule_type",
+        tuple(job_ids),
+    ).fetchall()
+    for row in rows:
+        counts[row["job_id"]][row["rule_type"]] = row["n"]
+    return counts
+
+
+def _safe_rule_path(settings: Settings, job_id: str, file_path: str) -> Path | None:
     base = job_rules_dir(settings, job_id).resolve()
     path = Path(file_path).resolve()
-    if not path.is_relative_to(base) or not path.is_file():
+    return path if path.is_relative_to(base) else None
+
+
+def _read_rule_content(settings: Settings, job_id: str, file_path: str) -> str:
+    path = _safe_rule_path(settings, job_id, file_path)
+    if path is None or not path.is_file():
         logger.warning("Rule file unavailable job_id=%s", job_id)
         return ""
     return path.read_text(encoding="utf-8")
@@ -134,6 +234,7 @@ def list_rules(
     *,
     rule_type: str | None = None,
     status: str | None = None,
+    rule_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """DetectionRule-shaped dicts with content read from file_path and source_ttp_ids."""
     query = "SELECT * FROM detection_rules WHERE job_id = ?"
@@ -144,6 +245,9 @@ def list_rules(
     if status is not None:
         query += " AND status = ?"
         params.append(status)
+    if rule_id is not None:
+        query += " AND id = ?"
+        params.append(rule_id)
     query += " ORDER BY rule_type, title, id"
     rows = db.execute(query, tuple(params)).fetchall()
 

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Estudio HITL{% endblock %}
+{% block content %}
+<main class="workspace-page rules-page">
+  {% include "partials/job_bar.html" %}
+  {% include "partials/job_tabs.html" %}
+  <section class="cti-heading">
+    <div>
+      <div class="eyebrow"><span>PANTALLA 04 / HITL</span><span class="eyebrow-line"></span></div>
+      <h1>Estudio de <em>reglas.</em></h1>
+    </div>
+    <p class="rules-summary-note">Reglas ({{ type_counts.sigma }} Sigma, {{ type_counts.yara }} YARA)</p>
+  </section>
+  {% include "partials/rule_workspace.html" %}
+</main>
+{% endblock %}

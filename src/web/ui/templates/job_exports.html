@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Centro de Exportación{% endblock %}
+{% block content %}
+<main class="workspace-page export-page">
+  {% include "partials/job_bar.html" %}
+  {% include "partials/job_tabs.html" %}
+  <section class="cti-heading">
+    <div>
+      <div class="eyebrow"><span>PANTALLA 05 / EXPORTAR</span><span class="eyebrow-line"></span></div>
+      <h1>Centro de <em>exportación.</em></h1>
+    </div>
+  </section>
+  {% include "partials/export_center.html" %}
+</main>
+{% endblock %}

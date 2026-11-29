@@ -1,0 +1,94 @@
+{% set read_only = locked or not editable %}
+<div id="rule-workspace">
+  {% include "partials/message.html" %}
+  {% if locked %}
+  <div class="alert warn" role="status">
+    <span class="alert-title">Edición bloqueada: exportación en curso (EXPORTING)</span>
+    El editor y las acciones quedan en solo lectura hasta que termine la exportación.
+  </div>
+  {% elif not editable %}
+  <div class="alert" role="status">
+    Las reglas se revisan cuando el trabajo llega a READY_FOR_REVIEW (status={{ job.status }}).
+  </div>
+  {% endif %}
+
+  <section class="rules-workspace">
+    <aside class="rules-list-pane">
+      <div class="pane-heading">
+        <div><span class="section-number">A</span><h2 id="rules-title">Reglas candidatas</h2></div>
+        <span>{{ rules | length }} visibles</span>
+      </div>
+      <nav class="rule-filters" aria-label="Filtrar por tipo">
+        {% for value, label in [('', 'Todas'), ('sigma', 'Sigma'), ('yara', 'YARA')] %}
+        <a href="/jobs/{{ job.id }}/rules{% if value %}?type={{ value }}{% endif %}"{% if rule_type == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <div class="rules-list">
+        {% for rule in rules %}
+        <a class="{{ 'selected' if selected and rule.id == selected.id else '' }}"
+           href="/jobs/{{ job.id }}/rules?rule={{ rule.id }}{% if rule_type %}&amp;type={{ rule_type }}{% endif %}"
+           {% if selected and rule.id == selected.id %}aria-current="true"{% endif %}>
+          <span class="validity {{ 'invalid' if rule.status == 'invalid' else 'valid' }}">
+            {% if rule.status == 'invalid' %}<span class="warn-mark">[!]</span>{% else %}{{ icons.icon('check', 12) }}{% endif %}
+          </span>
+          <span class="rule-main">
+            <strong>{{ rule.rule_type | capitalize }}: {{ rule.title }}</strong>
+            <small>Estado: {{ rule.status }}</small>
+            <em class="rule-status status-{{ rule.status }}">{{ rule.status }}</em>
+          </span>
+          {{ icons.icon('chevron', 15) }}
+        </a>
+        {% else %}
+        <p class="empty-note">Sin reglas{% if rule_type %} {{ rule_type }}{% endif %}.</p>
+        {% endfor %}
+      </div>
+    </aside>
+
+    <article class="rule-editor-pane">
+      {% if selected %}
+      <div class="pane-heading">
+        <div><span class="section-number">B</span><h2 id="editor-title">Editor: {{ selected.title }}</h2></div>
+        <span class="{{ 'verified' if selected.status != 'invalid' else 'unverified' }}">{{ selected.status | upper }}</span>
+      </div>
+      <div class="rule-meta-bar">
+        <div><small>Estado HITL</small><strong class="rule-status status-{{ selected.status }}">{{ selected.status }}</strong></div>
+        <div><small>TTPs origen</small><strong>{{ selected.attack_tags | join(', ') or '-' }}</strong></div>
+        <div><small>Tipo</small><strong>{{ 'Sigma YAML' if selected.rule_type == 'sigma' else 'YARA' }}</strong></div>
+      </div>
+      <form action="/ui/jobs/{{ job.id }}/rules/{{ selected.id }}" method="post"
+            hx-post="/ui/jobs/{{ job.id }}/rules/{{ selected.id }}"
+            hx-target="#rule-workspace" hx-swap="outerHTML">
+        <input type="hidden" name="type" value="{{ rule_type }}">
+        <label class="rule-editor-label" for="rule-content">Contenido de la regla</label>
+        <textarea id="rule-content" class="rule-editor code" name="content" spellcheck="false"{% if read_only %} readonly{% endif %}>
+{{ editor_content }}</textarea>
+        {% set findings = selected.validation_errors %}
+        <div class="validator-panel">
+          <div class="subcard-heading">
+            <span>{{ icons.icon('shield', 15) }} Validador ({{ 'pySigma' if selected.rule_type == 'sigma' else 'yara-python' }})</span>
+            <small>{{ findings | length }} hallazgo(s)</small>
+          </div>
+          {% if findings %}
+          <ul class="validator-errors">{% for finding in findings %}<li>{{ finding }}</li>{% endfor %}</ul>
+          {% else %}
+          <p class="validator-ok">Sin errores.</p>
+          {% endif %}
+        </div>
+        <div class="rule-actions">
+          <button class="outline-button" type="submit" name="action" value="revalidate"{% if read_only %} disabled{% endif %}>{{ icons.icon('refresh', 15) }} Revalidar</button>
+          <button class="secondary-action danger-action" type="submit" name="action" value="reject"{% if read_only %} disabled{% endif %}>{{ icons.icon('x', 15) }} Rechazar</button>
+          <button class="primary-button" type="submit" name="action" value="approve"{% if read_only %} disabled{% endif %}>{{ icons.icon('check', 15) }} Aprobar regla</button>
+          {% if selected.status in ('approved', 'rejected') %}
+          <button class="outline-button" type="submit" name="action" value="draft"{% if read_only %} disabled{% endif %}>Volver a borrador</button>
+          {% endif %}
+          <span class="busy-hint">Validando…</span>
+        </div>
+        <p class="empty-note">Ctrl/⌘ + Enter revalida el contenido editado.</p>
+      </form>
+      {% else %}
+      <div class="pane-heading"><div><h2 id="editor-title">Editor</h2></div></div>
+      <p class="empty-note">No hay regla seleccionada.</p>
+      {% endif %}
+    </article>
+  </section>
+</div>

@@ -249,3 +249,26 @@ def test_worker_manager_runs_module1_and_module2_end_to_end(
         assert client.get(f"/api/v1/jobs/{job_id}").json()["rules_count"] == 1
         rules = client.get(f"/api/v1/jobs/{job_id}/rules").json()["rules"]
         assert [(r["rule_type"], r["status"]) for r in rules] == [("sigma", "valid")]
+
+        approved = client.patch(f"/api/v1/jobs/{job_id}/rules/{rules[0]['id']}",
+                                json={"content": rules[0]["content"], "status": "approved"})
+        assert approved.status_code == 200 and approved.json()["status"] == "approved"
+        export = client.post(f"/api/v1/jobs/{job_id}/exports",
+                             json={"format": "zip", "only_approved_rules": True})
+        assert export.status_code == 202
+        export_id = export.json()["id"]
+
+        deadline = time.monotonic() + 10
+        artifact: dict[str, object] = {}
+        while time.monotonic() < deadline:
+            listing = client.get(export.headers["location"]).json()["exports"]
+            artifact = next(a for a in listing if a["id"] == export_id)
+            if artifact["status"] in ("READY", "FAILED"):
+                break
+            time.sleep(0.05)
+        assert artifact["status"] == "READY"
+        job = client.get(f"/api/v1/jobs/{job_id}").json()
+        assert (job["status"], job["progress_pct"]) == ("COMPLETED", 100)
+        download = client.get(str(artifact["download_url"]))
+        assert download.status_code == 200
+        assert download.headers["content-type"] == "application/zip"

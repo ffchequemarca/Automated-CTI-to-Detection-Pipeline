@@ -1,0 +1,108 @@
+{% set failed = job.status in ('FAILED', 'INTERRUPTED') %}
+{% set details = {
+  'Ingesta': 'Lectura del reporte y normalización del texto.',
+  'Extracción CTI': 'IoCs defanged y TTPs contra ATT&CK.',
+  'Generación': 'Borradores Sigma y YARA desde TTPs válidos.',
+  'Validación': 'pySigma, yara-python y linting.',
+  'Revisión HITL': 'Aprobación humana de las reglas.',
+  'Exportación': 'Artefactos MD, JSON o ZIP.'
+} %}
+<div id="job-status"{% if polling %} hx-get="/ui/jobs/{{ job.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  {% include "partials/job_bar.html" %}
+  {% include "partials/job_tabs.html" %}
+
+  <section class="workspace-title">
+    <div>
+      <div class="eyebrow"><span>PANTALLA 02 / MONITOR</span><span class="eyebrow-line"></span></div>
+      <h1>Estado del <em>pipeline.</em></h1>
+    </div>
+    <div class="progress-readout">
+      <strong>{{ job.progress_pct }}%</strong>
+      <span>Progreso del pipeline (Estado: {{ job.status }})</span>
+    </div>
+  </section>
+
+  <section class="monitor-card{% if failed %} failed{% endif %}" aria-live="polite">
+    <div class="monitor-summary">
+      <div class="live-state">
+        <span{% if polling %} class="pulse"{% endif %}></span>
+        <div>
+          <small>ESTADO ACTUAL</small>
+          <strong>{{ job.status }}</strong>
+        </div>
+      </div>
+      <p>
+        {% if failed %}
+        El trabajo terminó en {{ job.status }}. {{ job.error_message or 'Sin detalle de error.' }}
+        {% elif job.status == 'READY_FOR_REVIEW' %}
+        Listo para revisión HITL. {{ counts.ttps_count }} TTPs, {{ counts.iocs_count }} IoCs y {{ counts.rules_count }} reglas.
+        {% elif job.status == 'COMPLETED' %}
+        Trabajo completado. Los artefactos de exportación están disponibles.
+        {% elif polling %}
+        Actualizando cada 2 s…
+        {% else %}
+        {{ job.current_stage }}
+        {% endif %}
+      </p>
+      <span class="elapsed">{{ icons.icon('clock', 14) }} {{ job.updated_at | utc }}</span>
+    </div>
+    <progress class="progress-track" max="100" value="{{ job.progress_pct }}">{{ job.progress_pct }} %</progress>
+    <div class="stage-grid">
+      {% for step in steps %}
+      {% set stage_class = {'done': 'complete', 'active': 'active', 'failed': 'error'}.get(step.state, '') %}
+      <div class="stage {{ stage_class }}">
+        <div class="stage-marker">
+          {% if step.state == 'done' %}{{ icons.icon('check', 14) }}
+          {% elif step.state == 'failed' %}{{ icons.icon('x', 13) }}
+          {% else %}{{ loop.index }}{% endif %}
+        </div>
+        <span class="stage-index">0{{ loop.index }}</span>
+        <h3>{{ step.label }}</h3>
+        <p>{{ details.get(step.label, '') }}</p>
+        <small>{% if step.state == 'active' %}En curso{% elif step.state == 'failed' %}Error{% elif step.state == 'done' %}Listo{% else %}Pendiente{% endif %}</small>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="monitor-lower">
+    <section class="activity-card">
+      <div class="subcard-heading">
+        <span>{{ icons.icon('terminal', 16) }} Actividad de ejecución</span>
+        <small>{% if polling %}Actualización automática · 2 s{% else %}{{ job.updated_at | utc }}{% endif %}</small>
+      </div>
+      <div class="activity-log">
+        <p class="{{ 'log-error' if failed else 'log-current' }}">
+          <time>{{ job.updated_at | utc }}</time>
+          <span>{{ 'ERR' if failed else 'RUN' }}</span>
+          {{ job.status }} · {{ job.current_stage }} · {{ job.progress_pct }} %
+        </p>
+        {% if job.error_message %}
+        <p class="log-error"><time>{{ job.updated_at | utc }}</time><span>ERR</span>{{ job.error_message }}</p>
+        {% endif %}
+        {% if counts.ttps_count or counts.iocs_count or counts.rules_count %}
+        <p><time>{{ job.updated_at | utc }}</time><span class="log-ok">OK</span>{{ counts.ttps_count }} TTPs · {{ counts.iocs_count }} IoCs · {{ counts.rules_count }} reglas</p>
+        {% endif %}
+      </div>
+    </section>
+    <aside class="run-card">
+      <div class="subcard-heading"><span>Parámetros de ejecución</span></div>
+      <dl>
+        <div><dt>Proveedor LLM</dt><dd>LLM: {{ health.llm_provider }} ({{ 'Externo' if health.llm_mode == 'external' else 'Local' }})</dd></div>
+        <div><dt>Privacidad</dt><dd>{{ job.tlp }}</dd></div>
+        <div><dt>Catálogo</dt><dd>{{ health.attack_catalog_version }}</dd></div>
+        <div><dt>Retención</dt><dd>{{ request.app.state.settings.data_retention_days }} días</dd></div>
+      </dl>
+      {% if retryable %}
+      <form action="/ui/jobs/{{ job.id }}/retry" method="post"
+            hx-post="/ui/jobs/{{ job.id }}/retry" hx-target="#flash" hx-swap="innerHTML">
+        <button class="secondary-action danger-action" type="submit">{{ icons.icon('refresh', 16) }} Reintentar trabajo</button>
+      </form>
+      {% elif tabs_enabled %}
+      <a class="primary-button" href="/jobs/{{ job.id }}/cti">Explorar inteligencia {{ icons.icon('arrow', 16) }}</a>
+      {% else %}
+      <span class="primary-button" aria-disabled="true">Procesamiento en curso</span>
+      {% endif %}
+    </aside>
+  </div>
+</div>

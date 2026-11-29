@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+  <title>{% block title %}CTI-to-Detection{% endblock %} · CTI-to-Detection</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script src="/static/js/htmx.min.js" defer></script>
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/">
+        <span class="brand-mark">{{ icons.icon('shield', 19) }}</span>
+        <span>
+          <span class="brand-name">CTI / DETECT</span>
+          <span class="brand-subtitle">Detection engineering workbench</span>
+        </span>
+      </a>
+      <div class="health-strip" aria-label="Estado del sistema">
+        <div class="health-item {{ 'health-ok' if health.status == 'ok' else 'health-warn' }}">
+          <span class="pulse"></span>
+          {{ 'Sistema operativo' if health.status == 'ok' else 'Degradado' }}
+        </div>
+        <div class="health-item">
+          {{ icons.icon('lock', 14) }}
+          {{ health.bind_address }}
+        </div>
+        <div class="health-item {{ 'health-external' if health.llm_mode == 'external' else '' }}">
+          {{ icons.icon('activity', 14) }}
+          LLM: {{ health.llm_provider }} ({{ 'Externo' if health.llm_mode == 'external' else 'Local' }})
+        </div>
+        <div class="health-item">ATT&amp;CK {{ health.attack_catalog_version }}</div>
+      </div>
+    </header>
+    {% block content %}{% endblock %}
+    <footer>
+      <span>{{ icons.icon('lock', 13) }} Procesamiento local · {{ health.bind_address }}</span>
+      <span>ATT&amp;CK {{ health.attack_catalog_version }}</span>
+      <span>Reglas candidatas · revisión humana antes de desplegar</span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -9,6 +9,7 @@ from typing import Any
 from src.core.config import Settings
 from src.core.logging import get_logger
 from src.persistence.db import Database
+from src.persistence.exports import restore_job_after_export
 
 logger = get_logger(__name__)
 
@@ -107,7 +108,8 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
 
         for row in rows:
             job_id = row["id"]
-            attempt_number = int(row["attempt_count"] or 0) + 1
+            # Archive the current attempt; POST /retry starts the next one.
+            attempt_number = max(int(row["attempt_count"] or 0), 1)
             attempt_id = str(uuid.uuid4())
             now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
             conn.execute(
@@ -130,14 +132,13 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
                 """
                 UPDATE jobs
                 SET status = 'INTERRUPTED',
-                    attempt_count = ?,
                     worker_id = NULL,
                     leased_at = NULL,
                     error_message = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (attempt_number, f"Lease expired after {timeout}s", job_id),
+                (f"Lease expired after {timeout}s", job_id),
             )
             recovered += 1
             logger.warning(
@@ -174,35 +175,6 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
             recovered += 1
 
         for job_id in affected_job_ids:
-            processing = conn.execute(
-                """
-                SELECT COUNT(*) AS c FROM export_artifacts
-                WHERE job_id = ? AND status IN ('PROCESSING', 'QUEUED')
-                """,
-                (job_id,),
-            ).fetchone()
-            if processing and processing["c"] > 0:
-                continue
-            ready = conn.execute(
-                """
-                SELECT COUNT(*) AS c FROM export_artifacts
-                WHERE job_id = ? AND status = 'READY'
-                """,
-                (job_id,),
-            ).fetchone()
-            restore = "COMPLETED" if ready and ready["c"] > 0 else "READY_FOR_REVIEW"
-            stage = "module3_export" if restore == "COMPLETED" else "module3_review"
-            conn.execute(
-                """
-                UPDATE jobs
-                SET status = ?,
-                    current_stage = ?,
-                    worker_id = NULL,
-                    leased_at = NULL,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND status = 'EXPORTING'
-                """,
-                (restore, stage, job_id),
-            )
+            restore_job_after_export(conn, job_id)
 
     return recovered

@@ -198,6 +198,40 @@ def claim(db: Database, worker_id: str = "worker-test") -> dict[str, Any]:
     return job
 
 
+REVIEW_EXTRACTION = json.dumps(
+    {
+        "ttps": [
+            {"attack_id": "T1059.001", "source_excerpt": "encoded PowerShell stage"},
+            {"attack_id": "T1105", "source_excerpt": "downloads stage2_loader.dll"},
+            {"attack_id": "T9999", "source_excerpt": "made-up technique"},
+        ],
+        "iocs": [{"ioc_type": "domain", "value": "beacon.adv-test.example"}],
+    }
+)
+
+
+def review_llm(**overrides: Any) -> FakeLLM:
+    """Simulated LLM yielding one valid Sigma rule and one invalid YARA rule."""
+    responses: dict[str, Any] = {
+        "extraction": REVIEW_EXTRACTION,
+        "sigma": rules_json(("Encoded PowerShell", ["T1059.001"], SIGMA_RULE)),
+        "yara": rules_json(("adv_broken", ["T1105"], BROKEN_YARA_RULE)),
+        "fix": json.dumps({"content": BROKEN_YARA_RULE}),
+    }
+    responses.update(overrides)
+    return routing_llm(**responses)
+
+
+def review_job(db: Database, settings: Settings, llm: LLMClient | None = None, **fields: Any) -> str:
+    """Run the analysis worker on a fresh job until READY_FOR_REVIEW; returns the job id."""
+    from src.workers.manager import process_job
+
+    job_id = queue_job(db, settings, CORPUS_DIR / "07_adversarial_prompt_injection.txt", ".txt",
+                       **fields)
+    assert process_job(db, settings, claim(db), llm or review_llm()) == "READY_FOR_REVIEW"
+    return job_id
+
+
 @pytest.fixture()
 def tmp_data_dir(tmp_path: Path) -> Path:
     data = tmp_path / "data"

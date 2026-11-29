@@ -52,10 +52,21 @@ Este documento complementa [`Docs/openapi.yaml`](openapi.yaml) (`v1.2.1`) con la
 | `POST /jobs/{jobId}/retry` | `status` distinto de `FAILED` o `INTERRUPTED`. | `urn:cti-pipeline:error:job-not-retryable` |
 | `GET /jobs/{jobId}/cti` | `status` en `QUEUED`, `INGESTING`, `EXTRACTING_CTI`, `FAILED` o `INTERRUPTED`. | `urn:cti-pipeline:error:cti-not-ready` |
 | `PATCH /jobs/{jobId}/rules/{ruleId}` | Trabajo en `EXPORTING` (bloqueo de concurrencia HITL <-> export, `QA-36`). | `urn:cti-pipeline:error:job-exporting-locked` |
+| `PATCH /jobs/{jobId}/rules/{ruleId}` | Trabajo en cualquier otro estado distinto de `READY_FOR_REVIEW` o `COMPLETED` (por ejemplo, Módulo 2 todavía validando). | `urn:cti-pipeline:error:rule-edit-not-allowed` |
 | `POST /jobs/{jobId}/exports` | `status` no es `READY_FOR_REVIEW` ni `COMPLETED`. | `urn:cti-pipeline:error:export-not-allowed` |
 | `POST /jobs/{jobId}/exports` | Ya existe una exportación activa (`status == EXPORTING`, `QA-20`). | `urn:cti-pipeline:error:export-in-progress` |
 | `POST /jobs/{jobId}/exports` | Formato `html` o `pdf` solicitado con `ENABLE_PDF_EXPORT=false` en v1.0 (`QA-45`). | `urn:cti-pipeline:error:unsupported-format` |
 | `GET /jobs/{jobId}/exports/{exportId}/download` | `ExportArtifact.status != READY`. | `urn:cti-pipeline:error:export-not-ready` |
+
+Otros tipos de error introducidos con Módulo 3 (Sprint 4):
+
+| Operación | Condición | HTTP | `ProblemDetails.type` |
+| :--- | :--- | :---: | :--- |
+| `PATCH /jobs/{jobId}/rules/{ruleId}` | La regla no existe o pertenece a otro trabajo. | `404` | `urn:cti-pipeline:error:rule-not-found` |
+| `PATCH /jobs/{jobId}/rules/{ruleId}` | El catálogo ATT&CK fijado no está disponible para revalidar los *tags* `attack.*`. | `503` | `urn:cti-pipeline:error:catalog-unavailable` |
+| `GET /jobs/{jobId}/exports/{exportId}/download` | La exportación no existe para ese trabajo, o su archivo ya no está en el volumen. | `404` | `urn:cti-pipeline:error:export-not-found` |
+
+`POST /jobs/{jobId}/exports` con 0 reglas `approved` está permitido: el artefacto contiene solo la CTI (IoCs defanged y TTPs) y un aviso explícito. Aprobar una regla con hallazgos `overbroad:` también devuelve `422 invalid-rule-syntax`.
 
 ## 4. Transiciones de `RuleStatus` y Semántica de `PATCH` (`QA-39`)
 
@@ -78,3 +89,4 @@ En v1.1 (`HU-13B`, Sprint 6), cada mensaje de `GET /jobs/{jobId}/events` sigue e
 | 1.1 | 2026-11-25 | Fernan Fortich | Extracción a `Docs/openapi.yaml` y alineación QA v1.0. |
 | 1.2 | 2026-11-25 | Fernan Fortich | Armonización QA v2.0 (`QA-17`, `QA-18`, `QA-20`, `QA-21`, `QA-34`..`QA-43`, `QA-45`): `GET /exports`, `DELETE /jobs`, tabla de `409 Conflict`, transiciones `RuleStatus`, `SseEvent`, XOR `file`/`raw_text`, `only_approved_rules=true`, `cache_hit` y `security: []`. |
 | 1.3 | 2026-11-25 | Fernan Fortich | Freeze QA v4.0 (`QA-54`, `QA-55`): fuente de verdad OpenAPI `v1.2.1` y SSE tipado referenciado como `HU-13B`. |
+| 1.4 | 2026-11-28 | Fernan Fortich | Sprint 4: tipos de error `rule-not-found`, `rule-edit-not-allowed`, `export-not-found` y `catalog-unavailable`; exportación con 0 reglas aprobadas permitida. |

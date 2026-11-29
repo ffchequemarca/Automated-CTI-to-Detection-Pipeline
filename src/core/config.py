@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     llm_top_p: float = Field(default=0.95, ge=0.0, le=1.0, alias="LLM_TOP_P")
     llm_seed: int = Field(default=0, ge=0, alias="LLM_SEED")
     llm_stream: bool = Field(default=False, alias="LLM_STREAM")
+    # MiniMax-M3.1-Flash thinks by default at effort "max". Those tokens share
+    # max_tokens with the answer, so the default empties content on long prompts.
+    llm_reasoning_effort: Literal["low", "medium", "high", "xhigh", "max"] = Field(
+        default="low", alias="LLM_REASONING_EFFORT"
+    )
     llm_timeout_sec: int = Field(default=90, ge=10, le=180, alias="LLM_TIMEOUT_SEC")
 
     # --- Local Network Isolation (RNF-007 / ADR-007) ---

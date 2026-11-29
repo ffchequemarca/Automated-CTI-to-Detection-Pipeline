@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<main>
+  <div id="flash" aria-live="polite">{% include "partials/message.html" %}</div>
+
+  <section class="intro">
+    <div>
+      <div class="eyebrow">
+        <span>WORKSPACE 01</span>
+        <span class="eyebrow-line"></span>
+      </div>
+      <h1>Inteligencia que<br>se convierte en <em>detección.</em></h1>
+    </div>
+    <p>Transforma reportes CTI no estructurados en reglas Sigma y YARA validadas, trazables y listas para revisión humana.</p>
+  </section>
+
+  <section class="analysis-card" aria-labelledby="new-analysis-title">
+    <div class="card-heading">
+      <div>
+        <span class="section-number">01</span>
+        <h2 id="new-analysis-title">Nuevo análisis CTI</h2>
+      </div>
+      <span class="limit-note">{{ icons.icon('lock', 13) }} Procesamiento local · máximo {{ max_upload_mb }} MB</span>
+    </div>
+
+    <form class="source-form" action="/ui/jobs" method="post" enctype="multipart/form-data"
+          hx-post="/ui/jobs" hx-encoding="multipart/form-data"
+          hx-target="#upload-feedback" hx-swap="innerHTML"
+          data-tlp-gate data-llm-mode="{{ health.llm_mode }}">
+      <div class="analysis-grid">
+        <div class="source-column">
+          <div class="mode-tabs" role="tablist" aria-label="Origen del reporte">
+            <label><input type="radio" id="source-file" name="source_mode" value="file" checked> {{ icons.icon('upload', 16) }} Subir archivo</label>
+            <label><input type="radio" id="source-text" name="source_mode" value="text"> {{ icons.icon('code', 16) }} Pegar texto</label>
+          </div>
+          <div class="source-panel file">
+            <label class="dropzone" for="report-file">
+              <input id="report-file" type="file" name="file" accept="{{ accept_extensions | join(',') }}">
+              <span class="upload-symbol">{{ icons.icon('upload', 21) }}</span>
+              <span class="drop-copy">
+                <strong>Arrastra tu reporte o explora archivos</strong>
+                <small>{{ accept_extensions | join(', ') }} · hasta {{ max_upload_mb }} MB</small>
+              </span>
+              <span class="browse-label">Explorar</span>
+            </label>
+          </div>
+          <div class="source-panel text">
+            <label class="visually-hidden" for="raw-text">Texto del reporte</label>
+            <textarea id="raw-text" class="text-source" name="raw_text" placeholder="Pega aquí el contenido del reporte de inteligencia…"></textarea>
+          </div>
+        </div>
+
+        <div class="options-column">
+          <label class="field-label" for="tlp">Clasificación de privacidad</label>
+          <div class="select-wrap">
+            <span class="tlp-dot" data-tlp-dot></span>
+            <select id="tlp" name="tlp" aria-label="Clasificación TLP del reporte">
+              {% for level in tlp_levels %}
+              <option value="{{ level }}"{% if level == 'TLP:CLEAR' %} selected{% endif %}>{{ level }}</option>
+              {% endfor %}
+            </select>
+            {{ icons.icon('chevron', 15) }}
+          </div>
+          <div class="rule-types">
+            <input type="hidden" name="generate_sigma" value="false">
+            <label>
+              <input type="checkbox" name="generate_sigma" value="true" checked>
+              <span>{{ icons.icon('layers', 15) }}</span>
+              Reglas Sigma
+            </label>
+            <input type="hidden" name="generate_yara" value="false">
+            <label>
+              <input type="checkbox" name="generate_yara" value="true" checked>
+              <span>{{ icons.icon('code', 15) }}</span>
+              Reglas YARA
+            </label>
+          </div>
+          <input type="hidden" name="confirm_external_llm" value="false">
+          <button class="primary-button" type="submit">Iniciar análisis {{ icons.icon('arrow', 17) }}</button>
+          <span class="busy-hint">Enviando…</span>
+        </div>
+      </div>
+      <div id="upload-feedback" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <dialog id="tlp-dialog" aria-labelledby="tlp-dialog-title">
+    <form method="dialog">
+      <p class="panel-kicker">Privacidad</p>
+      <h2 id="tlp-dialog-title">Confirmar envío a LLM externo</h2>
+      <p>
+        El reporte está clasificado como <strong data-tlp-label>TLP</strong> y el sistema opera con
+        <code>llm_mode=external</code> ({{ health.llm_provider }}): su contenido saldrá del equipo.
+      </p>
+      <p>¿Confirma explícitamente el envío (<code>confirm_external_llm=true</code>)?</p>
+      <div class="dialog-actions">
+        <button class="secondary-action" value="cancel">Cancelar</button>
+        <button class="primary-button" value="confirm">Confirmar y enviar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section class="jobs-section" aria-labelledby="history-title">
+    <div class="jobs-heading">
+      <div>
+        <span class="section-number">02</span>
+        <h2 id="history-title">Historial de trabajos</h2>
+      </div>
+    </div>
+    {% include "partials/history.html" %}
+  </section>
+</main>
+{% endblock %}

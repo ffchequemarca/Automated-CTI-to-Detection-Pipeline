@@ -1,0 +1,83 @@
+{% set h = history %}
+{% set page_query = 'status=' ~ (h.status_filter | urlencode) ~ '&offset=' ~ h.offset %}
+<div id="job-history">
+  {% include "partials/message.html" %}
+  <div class="table-tools">
+    <label class="search">
+      {{ icons.icon('search', 16) }}
+      <input type="search" data-filter-target="#jobs-table" placeholder="Buscar en esta página…" aria-label="Buscar reporte en esta página">
+    </label>
+    <form class="filter" action="/" method="get"
+          hx-get="/ui/jobs" hx-trigger="change" hx-target="#job-history" hx-swap="outerHTML">
+      {{ icons.icon('filter', 15) }}
+      <select name="status" aria-label="Filtrar por estado">
+        <option value="">Todos</option>
+        {% for status in h.statuses %}
+        <option value="{{ status }}"{% if status == h.status_filter %} selected{% endif %}>{{ status }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit">Filtrar</button></noscript>
+    </form>
+  </div>
+
+  <div class="table-card">
+    <table id="jobs-table">
+      <thead>
+        <tr><th>Reporte</th><th>TLP</th><th>Estado</th><th>Reglas</th><th>Creado</th><th aria-label="Acciones"></th></tr>
+      </thead>
+      <tbody>
+        {% for job in h.jobs %}
+        {% set rc = h.rule_counts[job.id] %}
+        <tr>
+          <td>
+            <a class="report-cell" href="/jobs/{{ job.id }}">
+              <span class="file-icon">{{ icons.icon('file', 18) }}</span>
+              <span>
+                <strong>{{ job.source_filename or job.id }}</strong>
+                <small>{{ job.id[:8] }}</small>
+              </span>
+            </a>
+          </td>
+          <td><span class="tlp-badge {{ job.tlp | tlp_class }}">{{ job.tlp | replace('TLP:', '') }}</span></td>
+          <td><span class="status-badge status-{{ job.status }}"><span></span>{{ job.status }}</span></td>
+          <td class="rules">{% if rc.sigma or rc.yara %}{{ rc.sigma }}S / {{ rc.yara }}Y{% else %}0{% endif %}</td>
+          <td class="created">{{ job.created_at | utc }}</td>
+          <td>
+            <div class="row-actions">
+              <a href="/jobs/{{ job.id }}" aria-label="Abrir">{{ icons.icon('arrow', 15) }}</a>
+              {% if job.status in h.retryable %}
+              <form action="/ui/jobs/{{ job.id }}/retry" method="post"
+                    hx-post="/ui/jobs/{{ job.id }}/retry" hx-target="#flash" hx-swap="innerHTML">
+                <button type="submit" aria-label="Retry">Retry</button>
+              </form>
+              {% endif %}
+              <form action="/ui/jobs/{{ job.id }}/delete?{{ page_query }}" method="post"
+                    hx-post="/ui/jobs/{{ job.id }}/delete?{{ page_query }}"
+                    hx-target="#job-history" hx-swap="outerHTML"
+                    hx-confirm="¿Eliminar el trabajo y purgar sus volúmenes? Esta acción es irreversible.">
+                <button class="delete" type="submit" aria-label="Eliminar"{% if job.status in h.active %} disabled title="No se elimina en etapa activa"{% endif %}>{{ icons.icon('trash', 15) }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="empty-state">Sin trabajos{% if h.status_filter %} con estado {{ h.status_filter }}{% endif %}.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="table-footer">
+      <span>Mostrando {{ h.first }}–{{ h.last }} de {{ h.total }} trabajos</span>
+      <div>
+        {% if h.prev_offset is not none %}
+        {% set q = 'status=' ~ (h.status_filter | urlencode) ~ '&offset=' ~ h.prev_offset %}
+        <a href="/?{{ q }}" hx-get="/ui/jobs?{{ q }}" hx-target="#job-history" hx-swap="outerHTML">‹ Anterior</a>
+        {% endif %}
+        <span>Página {{ h.page }} de {{ h.pages }}</span>
+        {% if h.next_offset is not none %}
+        {% set q = 'status=' ~ (h.status_filter | urlencode) ~ '&offset=' ~ h.next_offset %}
+        <a href="/?{{ q }}" hx-get="/ui/jobs?{{ q }}" hx-target="#job-history" hx-swap="outerHTML">Siguiente ›</a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>

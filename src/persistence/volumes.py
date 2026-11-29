@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import uuid
 from pathlib import Path
@@ -38,6 +39,14 @@ def save_upload(settings: Settings, job_id: str, data: bytes, ext: str) -> Path:
     path = target_dir / f"{uuid.uuid4()}{ext}"
     path.write_bytes(data)
     return path
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Temp file + os.replace so readers never see a partial artifact."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
 
 
 def purge_job_files(settings: Settings, job_id: str) -> None:

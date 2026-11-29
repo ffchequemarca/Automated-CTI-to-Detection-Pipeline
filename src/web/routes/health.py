@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+from typing import Any
 
 from fastapi import APIRouter, Request
 
@@ -28,9 +29,14 @@ def _public_bind_address(listen_host: str) -> str:
 
 @router.get("/health", response_model=HealthResponse)
 async def get_system_health(request: Request) -> HealthResponse:
-    settings = request.app.state.settings
-    db = request.app.state.db
-    workers = request.app.state.workers
+    return health_snapshot(request.app.state)
+
+
+def health_snapshot(state: Any) -> HealthResponse:
+    """HealthResponse from app.state; also feeds the UI header (Doc F §1)."""
+    settings = state.settings
+    db = state.db
+    workers = state.workers
 
     wal_ok = db.is_wal_enabled()
     active = workers.active_workers if workers is not None else 0

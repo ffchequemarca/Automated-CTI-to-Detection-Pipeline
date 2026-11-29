@@ -33,28 +33,29 @@ def run_module2(db: Database, settings: Settings, job: dict[str, Any], llm: LLMC
 
     try:
         iocs, ttps = load_cti_rows(db, job_id)
-        rules = generate_rules(
-            ttps,
-            iocs,
-            llm,
-            generate_sigma=bool(job.get("generate_sigma", 1)),
-            generate_yara=bool(job.get("generate_yara", 1)),
-            model=model,
-            on_llm_call=tracker.renew,
-        )
+        with tracker.hold():
+            rules = generate_rules(
+                ttps,
+                iocs,
+                llm,
+                generate_sigma=bool(job.get("generate_sigma", 1)),
+                generate_yara=bool(job.get("generate_yara", 1)),
+                model=model,
+                on_llm_call=tracker.renew,
+            )
 
-        tracker.advance(*VALIDATION_STAGE)
-        if rules:
-            catalog = load_catalog(settings)
-            for rule in rules:
-                finalize_rule(
-                    rule,
-                    llm,
-                    catalog,
-                    max_retries=settings.max_rule_retries,
-                    model=model,
-                    on_llm_call=tracker.renew,
-                )
+            tracker.advance(*VALIDATION_STAGE)
+            if rules:
+                catalog = load_catalog(settings)
+                for rule in rules:
+                    finalize_rule(
+                        rule,
+                        llm,
+                        catalog,
+                        max_retries=settings.max_rule_retries,
+                        model=model,
+                        on_llm_call=tracker.renew,
+                    )
         replace_rules(db, settings, job_id, tracker.worker_id, rules)
 
         tracker.advance(*REVIEW_STAGE, final=True)

@@ -184,3 +184,4 @@ El objetivo es conformidad progresiva con [WCAG 2.2 Nivel AA](https://www.w3.org
 | 1.1 | 2026-11-25 | Fernan Fortich | Armonización QA v1.0. |
 | 1.2 | 2026-11-25 | Fernan Fortich | Armonización QA v2.0 (`QA-15`, `QA-18`, `QA-21`, `QA-34`, `QA-36`, `QA-39`, `QA-41`, `QA-45`..`QA-47`): corrección crítica `HU-13` -> `HU-14`, hidratación P5 con `GET /exports`, acción `[Del]` (`DELETE /jobs`), selector TLP + modal externo, paginación en P1, alcance Desktop/Tablet (`>= 768px`) y fuentes locales sin CDN. |
 | 1.3 | 2026-11-25 | Fernan Fortich | Freeze QA v4.0 (`QA-54`, `QA-55`): OpenAPI `v1.2.1` y SSE referenciado como `HU-13B`. |
+| 1.4 | 2026-11-28 | Fernan Fortich | La UI v1.0 usa la paleta del prototipo (`Docs/prototype`: café `#2b2118`, cobre `#a8763e`, marfil `#f7f3e3`). Los hex slate de §1 quedan como referencia del sistema semántico anterior. El tema claro sigue en `HU-14`. |

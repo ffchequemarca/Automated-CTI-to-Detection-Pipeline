@@ -1,0 +1,45 @@
+<article id="evidence" class="evidence-pane" aria-live="polite" aria-labelledby="evidence-title">
+  <div class="pane-heading">
+    <div><span class="section-number">B</span><h2 id="evidence-title">Evidencia y trazabilidad</h2></div>
+    {% if ttp %}
+    <span class="{{ 'verified' if ttp.is_valid_attack_id else 'unverified' }}">
+      {{ 'ID verificado' if ttp.is_valid_attack_id else 'Excluido' }}
+    </span>
+    {% endif %}
+  </div>
+  {% if ttp %}
+  <div class="technique-hero">
+    <span>{{ ttp.attack_id }}</span>
+    <div>
+      <h3>{{ ttp.technique_name or 'Técnica' }}</h3>
+      <p>{{ ttp.tactic or 'Sin táctica' }}</p>
+    </div>
+  </div>
+  {% if not ttp.is_valid_attack_id %}
+  <div class="alert warn" role="status">
+    <span class="warn-mark">[!]</span> ID inexistente en el catálogo ATT&amp;CK; excluido de la generación de reglas.
+  </div>
+  {% endif %}
+  <div class="evidence-section">
+    <label>Fragmento de origen</label>
+    <blockquote>{{ ttp.source_excerpt or 'Sin fragmento.' }}</blockquote>
+  </div>
+  <div class="linked-rules">
+    <label>Reglas vinculadas</label>
+    {% for rule in linked_rules %}
+    <a href="/jobs/{{ job_id }}/rules?rule={{ rule.id }}">
+      <span>{{ icons.icon('code' if rule.rule_type == 'yara' else 'layers', 15) }}</span>
+      <div>
+        <strong>{{ rule.rule_type | capitalize }}: {{ rule.title }}</strong>
+        <small>{{ rule.status }}</small>
+      </div>
+      {{ icons.icon('chevron', 15) }}
+    </a>
+    {% else %}
+    <p class="no-rules">Sin reglas vinculadas.</p>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="empty-note">Seleccione una TTP para ver su evidencia.</p>
+  {% endif %}
+</article>

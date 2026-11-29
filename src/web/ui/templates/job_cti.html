@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Explorador CTI{% endblock %}
+{% block content %}
+<main class="workspace-page cti-page">
+  {% include "partials/job_bar.html" %}
+  {% include "partials/job_tabs.html" %}
+
+  <section class="cti-heading">
+    <div>
+      <div class="eyebrow"><span>PANTALLA 03 / EXPLORADOR</span><span class="eyebrow-line"></span></div>
+      <h1>Inteligencia <em>estructurada.</em></h1>
+    </div>
+    <a class="outline-button" href="/jobs/{{ job.id }}">{{ icons.icon('activity', 15) }} Ver ejecución</a>
+  </section>
+
+  {% if not_ready %}
+  <div class="alert warn" role="status">
+    <span class="alert-title">Resultados CTI no disponibles</span>
+    El trabajo está en status={{ job.status }}. <a href="/jobs/{{ job.id }}">Ver progreso</a>.
+  </div>
+  {% else %}
+  {% set valid_count = cti.ttps | selectattr('is_valid_attack_id') | list | length %}
+  <div class="intel-summary">
+    <div>
+      <small>Técnicas ATT&amp;CK</small>
+      <strong>{{ '%02d' | format(cti.ttps | length) }}</strong>
+      <span>{{ valid_count }} verificadas</span>
+    </div>
+    <div>
+      <small>Indicadores</small>
+      <strong>{{ '%02d' | format(cti.iocs | length) }}</strong>
+      <span>100% defanged</span>
+    </div>
+    <div>
+      <small>Reglas</small>
+      <strong>{{ '%02d' | format(counts.rules_count) }}</strong>
+      <span>{{ counts.ttps_count }} TTPs · {{ counts.iocs_count }} IoCs</span>
+    </div>
+    <div>
+      <small>Catálogo</small>
+      <strong>16.1</strong>
+      <span>{{ health.attack_catalog_version }}</span>
+    </div>
+  </div>
+
+  {% if cti.ttps | selectattr('is_valid_attack_id', 'equalto', false) | list %}
+  <div class="alert warn" role="status">
+    Las TTPs marcadas con <span class="warn-mark">[!]</span> no existen en el catálogo ATT&amp;CK
+    y se excluyen de la generación de reglas.
+  </div>
+  {% endif %}
+
+  <section class="intel-workspace">
+    <div class="ttp-list-pane">
+      <div class="pane-heading">
+        <div><span class="section-number">A</span><h2>TTPs MITRE ATT&amp;CK</h2></div>
+        <span>{{ cti.ttps | length }} resultados</span>
+      </div>
+      <div class="ttp-list">
+        {% for t in cti.ttps %}
+        <a class="{{ 'selected' if ttp and ttp.id == t.id else '' }}"
+           href="/jobs/{{ job.id }}/cti?ttp={{ t.id }}"
+           hx-get="/ui/jobs/{{ job.id }}/cti/ttps/{{ t.id }}" hx-target="#evidence" hx-swap="outerHTML">
+          <span class="validity {{ 'valid' if t.is_valid_attack_id else 'invalid' }}">
+            {% if t.is_valid_attack_id %}{{ icons.icon('check', 12) }}{% else %}<span class="warn-mark" title="ID inexistente en el catálogo ATT&amp;CK">[!]</span>{% endif %}
+          </span>
+          <span class="ttp-main">
+            <strong>{{ t.attack_id }}</strong>
+            <b>{{ t.technique_name or '-' }}</b>
+            <small>{{ t.tactic or '-' }}</small>
+          </span>
+          <span class="confidence">{{ t.linked_rule_ids | length }}</span>
+          {{ icons.icon('chevron', 15) }}
+        </a>
+        {% else %}
+        <p class="empty-note">No se extrajeron TTPs.</p>
+        {% endfor %}
+      </div>
+    </div>
+    {% include "partials/evidence.html" %}
+  </section>
+
+  <section class="ioc-card" aria-labelledby="iocs-title">
+    <div class="pane-heading">
+      <div><span class="section-number">C</span><h2 id="iocs-title">Indicadores de compromiso</h2></div>
+      <label class="search">
+        {{ icons.icon('search', 15) }}
+        <input type="search" data-filter-target="#ioc-table" placeholder="Buscar IoC…" aria-label="Filtrar IoCs">
+      </label>
+    </div>
+    <div class="ioc-table" id="ioc-table">
+      <div class="ioc-row ioc-header">
+        <span>Tipo</span><span>Valor seguro</span><span>Contexto</span><span></span>
+      </div>
+      {% for ioc in cti.iocs %}
+      <div class="ioc-row">
+        <span class="ioc-type">{{ ioc.ioc_type }}</span>
+        <code class="ioc-value">{{ ioc.value_defanged }}</code>
+        <span>{{ ioc.source_excerpt or '-' }}</span>
+        <span class="ioc-actions">
+          <button type="button" data-copy="{{ ioc.value_defanged }}" aria-label="Copiar valor defanged">{{ icons.icon('copy', 15) }}</button>
+          <button type="button" data-copy="{{ ioc.value_raw }}" title="Valor sin defang para hunting" aria-label="Copiar valor sin defang">{{ icons.icon('copy', 15) }}</button>
+        </span>
+      </div>
+      {% else %}
+      <p class="empty-note">No se extrajeron IoCs.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

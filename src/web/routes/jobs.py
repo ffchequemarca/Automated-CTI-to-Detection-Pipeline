@@ -1,4 +1,4 @@
-"""Jobs endpoints: POST /jobs (HU-04 T-201), GET /jobs/{jobId}, DELETE /jobs/{jobId} (HU-03)."""
+"""Jobs endpoints: POST/GET /jobs, GET/DELETE /jobs/{jobId} and POST /jobs/{jobId}/retry."""
 
 from __future__ import annotations
 
@@ -13,19 +13,24 @@ from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
+from src.core.config import Settings
 from src.core.logging import get_logger
 from src.module1_cti.parsers import SUPPORTED_EXTENSIONS
+from src.persistence.db import Database
 from src.persistence.jobs import (
     JobActiveError,
     JobNotFoundError,
+    JobNotRetryableError,
     count_job_children,
     delete_job,
     get_job,
     insert_job,
+    list_jobs,
+    retry_job,
 )
 from src.persistence.volumes import purge_job_files, save_upload
-from src.web.problems import job_not_found, problem
-from src.web.schemas import JobDetail, JobSummary, TlpLevel
+from src.web.problems import ProblemSpec, job_not_found, problem
+from src.web.schemas import JobDetail, JobListResponse, JobStatus, JobSummary, TlpLevel
 
 logger = get_logger(__name__)
 
@@ -34,6 +39,9 @@ router = APIRouter(tags=["Jobs"])
 # TLP levels that require confirm_external_llm=true when llm_mode=external (QA-21).
 RESTRICTED_TLP: frozenset[str] = frozenset({"TLP:AMBER", "TLP:AMBER+STRICT", "TLP:RED"})
 TLP_LEVELS: frozenset[str] = frozenset(get_args(TlpLevel))
+JOB_STATUSES: tuple[str, ...] = get_args(JobStatus)
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
 RAW_TEXT_FILENAME = "pasted-text.txt"
 # Multipart framing allowance on top of MAX_UPLOAD_BYTES for the Content-Length precheck.
 MULTIPART_OVERHEAD_BYTES = 1_048_576
@@ -125,18 +133,17 @@ async def _read_upload(upload: UploadFile, limit: int) -> bytes | None:
             return None
 
 
-def _payload_too_large(limit: int) -> JSONResponse:
-    return problem(
+def _payload_too_large(limit: int) -> ProblemSpec:
+    return ProblemSpec(
         413,
         "payload-too-large",
         "Reporte demasiado grande",
         f"El reporte excede MAX_UPLOAD_BYTES ({limit} bytes).",
-        "/api/v1/jobs",
     )
 
 
-def _validation_error(detail: str) -> JSONResponse:
-    return problem(422, "validation-error", "Solicitud inválida", detail, "/api/v1/jobs")
+def _validation_error(detail: str) -> ProblemSpec:
+    return ProblemSpec(422, "validation-error", "Solicitud inválida", detail)
 
 
 @router.post(
@@ -151,6 +158,18 @@ def _validation_error(detail: str) -> JSONResponse:
     openapi_extra=CREATE_JOB_OPENAPI,
 )
 async def create_job(request: Request) -> Response:
+    outcome = await submit_job(request)
+    if isinstance(outcome, ProblemSpec):
+        return outcome.response("/api/v1/jobs")
+    return JSONResponse(
+        status_code=202,
+        content=_job_summary(outcome),
+        headers={"Location": f"/api/v1/jobs/{outcome['id']}"},
+    )
+
+
+async def submit_job(request: Request) -> dict[str, Any] | ProblemSpec:
+    """Validate the multipart/urlencoded job form and enqueue it (API and UI share this)."""
     settings = request.app.state.settings
     db = request.app.state.db
     limit = settings.max_upload_bytes
@@ -167,12 +186,11 @@ async def create_job(request: Request) -> Response:
     try:
         form = await request.form(max_files=1, max_fields=20, max_part_size=part_limit)
     except (HTTPException, MultiPartException):
-        return problem(
+        return ProblemSpec(
             400,
             "bad-request",
             "Solicitud inválida",
             "No se pudo procesar el cuerpo multipart.",
-            "/api/v1/jobs",
         )
 
     try:
@@ -213,12 +231,11 @@ async def create_job(request: Request) -> Response:
         return _validation_error(exc.detail)
 
     if tlp in RESTRICTED_TLP and settings.llm_mode == "external" and not confirm_external:
-        return problem(
+        return ProblemSpec(
             422,
             "tlp-external-llm-blocked",
             "Envío a LLM externo bloqueado por TLP",
             f"Un reporte {tlp} requiere confirm_external_llm=true con llm_mode=external.",
-            "/api/v1/jobs",
         )
 
     if file_upload is not None:
@@ -258,11 +275,7 @@ async def create_job(request: Request) -> Response:
         raise
 
     logger.info("Job queued job_id=%s tlp=%s bytes=%d", job_id, tlp, len(data))
-    return JSONResponse(
-        status_code=202,
-        content=_job_summary(job),
-        headers={"Location": f"/api/v1/jobs/{job_id}"},
-    )
+    return job
 
 
 def is_uuid(value: str) -> bool:
@@ -271,6 +284,91 @@ def is_uuid(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def parse_job_list_query(params: Any) -> tuple[str | None, int, int]:
+    """Validate GET /jobs query (status, limit 1..100, offset >= 0); raises ValueError."""
+    status = params.get("status") or None
+    if status is not None and status not in JOB_STATUSES:
+        raise ValueError(f"status debe ser uno de: {', '.join(JOB_STATUSES)}.")
+    try:
+        limit = int(params.get("limit", DEFAULT_PAGE_SIZE))
+        offset = int(params.get("offset", 0))
+    except ValueError:
+        raise ValueError("limit y offset deben ser enteros.") from None
+    if not 1 <= limit <= MAX_PAGE_SIZE or offset < 0:
+        raise ValueError(f"limit debe estar entre 1 y {MAX_PAGE_SIZE} y offset ser >= 0.")
+    return status, limit, offset
+
+
+@router.get("/jobs", response_model=JobListResponse, responses={422: {}})
+async def list_jobs_endpoint(request: Request) -> Response:
+    try:
+        status, limit, offset = parse_job_list_query(request.query_params)
+    except ValueError as exc:
+        return problem(422, "validation-error", "Parámetro de consulta inválido", str(exc),
+                       "/api/v1/jobs")
+    total, jobs = list_jobs(request.app.state.db, status=status, limit=limit, offset=offset)
+    body = JobListResponse.model_validate(
+        {"total": total, "limit": limit, "offset": offset,
+         "items": [_job_summary(job) for job in jobs]}
+    )
+    return JSONResponse(content=body.model_dump())
+
+
+@router.post(
+    "/jobs/{job_id}/retry",
+    status_code=202,
+    response_model=JobSummary,
+    responses={404: {}, 409: {}},
+)
+async def retry_job_endpoint(job_id: str, request: Request) -> Response:
+    outcome = perform_retry(request.app.state.db, request.app.state.settings, job_id)
+    if isinstance(outcome, ProblemSpec):
+        return outcome.response(f"/api/v1/jobs/{job_id}/retry")
+    return JSONResponse(
+        status_code=202,
+        content=_job_summary(outcome),
+        headers={"Location": f"/api/v1/jobs/{job_id}"},
+    )
+
+
+def _job_not_found_spec(job_id: str) -> ProblemSpec:
+    return ProblemSpec(404, "job-not-found", "Trabajo no encontrado",
+                       f"No existe el trabajo {job_id}.")
+
+
+def perform_retry(db: Database, settings: Settings, job_id: str) -> dict[str, Any] | ProblemSpec:
+    if not is_uuid(job_id):
+        return _job_not_found_spec(job_id)
+    try:
+        return retry_job(db, settings, job_id)
+    except JobNotFoundError:
+        return _job_not_found_spec(job_id)
+    except JobNotRetryableError as exc:
+        return ProblemSpec(
+            409,
+            "job-not-retryable",
+            "Trabajo no reintentable",
+            f"Solo se reintentan trabajos FAILED o INTERRUPTED (status={exc.status}).",
+        )
+
+
+def perform_delete(db: Database, settings: Settings, job_id: str) -> ProblemSpec | None:
+    if not is_uuid(job_id):
+        return _job_not_found_spec(job_id)
+    try:
+        delete_job(db, settings, job_id)
+    except JobNotFoundError:
+        return _job_not_found_spec(job_id)
+    except JobActiveError as exc:
+        return ProblemSpec(
+            409,
+            "job-active",
+            "Trabajo en etapa activa",
+            f"No se puede eliminar el trabajo mientras status={exc.status}.",
+        )
+    return None
 
 
 @router.get("/jobs/{job_id}", response_model=JobDetail, responses={404: {}})
@@ -297,19 +395,7 @@ async def get_job_by_id(job_id: str, request: Request) -> Response:
 
 @router.delete("/jobs/{job_id}", status_code=204, response_class=Response)
 async def delete_job_endpoint(job_id: str, request: Request) -> Response:
-    settings = request.app.state.settings
-    db = request.app.state.db
-    instance = f"/api/v1/jobs/{job_id}"
-    try:
-        delete_job(db, settings, job_id)
-    except JobNotFoundError:
-        return job_not_found(job_id, instance)
-    except JobActiveError as exc:
-        return problem(
-            409,
-            "job-active",
-            "Trabajo en etapa activa",
-            f"No se puede eliminar el trabajo mientras status={exc.status}.",
-            instance,
-        )
+    failure = perform_delete(request.app.state.db, request.app.state.settings, job_id)
+    if failure is not None:
+        return failure.response(f"/api/v1/jobs/{job_id}")
     return Response(status_code=204)

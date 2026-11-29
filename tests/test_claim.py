@@ -64,13 +64,37 @@ def test_lease_expiry_marks_interrupted(db: Database, settings: Settings) -> Non
     assert job["status"] == "INTERRUPTED"
     assert job["worker_id"] is None
     assert job["leased_at"] is None
+    assert job["attempt_count"] == 0
 
-    attempt = db.execute(
+    attempts = db.execute(
         "SELECT * FROM job_attempts WHERE job_id = ?",
         ("job-stale",),
-    ).fetchone()
-    assert attempt is not None
-    assert attempt["final_status"] == "INTERRUPTED"
+    ).fetchall()
+    assert [(a["attempt_number"], a["final_status"]) for a in attempts] == [(1, "INTERRUPTED")]
+
+
+def test_lease_expiry_archives_current_attempt_without_incrementing(
+    db: Database, settings: Settings
+) -> None:
+    stale = (datetime.now(timezone.utc) - timedelta(seconds=settings.worker_lease_timeout_sec + 10))
+    insert_job(
+        db,
+        job_id="job-second-attempt",
+        status="EXTRACTING_CTI",
+        current_stage="module1_extraction",
+        worker_id="worker-dead",
+        leased_at=stale.strftime("%Y-%m-%d %H:%M:%S"),
+        attempt_count=2,
+    )
+
+    recover_expired_leases(db, settings)
+
+    job = get_job(db, "job-second-attempt")
+    assert job is not None and job["attempt_count"] == 2
+    numbers = [a["attempt_number"] for a in db.execute(
+        "SELECT attempt_number FROM job_attempts WHERE job_id = ?", ("job-second-attempt",)
+    )]
+    assert numbers == [2]
 
 
 def test_fresh_lease_not_interrupted(db: Database, settings: Settings) -> None:

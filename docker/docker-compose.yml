@@ -18,7 +18,8 @@ services:
       LLM_MODE: "${LLM_MODE:-external}"
       LLM_PROVIDER: "${LLM_PROVIDER:-nvidia}"
       MAX_WORKERS: "${MAX_WORKERS:-2}"
-      WORKER_LEASE_TIMEOUT_SEC: "${WORKER_LEASE_TIMEOUT_SEC:-300}"
+      # Lease comes from ../.env. Interpolating it here reads docker/ and the
+      # :-300 default overrides the repo file on every recreate.
       DATA_RETENTION_DAYS: "${DATA_RETENTION_DAYS:-30}"
       ENABLE_PDF_EXPORT: "${ENABLE_PDF_EXPORT:-false}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from src.core.config import Settings, get_settings
 from src.core.logging import configure_logging, get_logger
@@ -15,7 +16,9 @@ from src.core.security import SecurityHeadersMiddleware
 from src.persistence.db import Database, init_database
 from src.persistence.jobs import purge_expired_jobs
 from src.persistence.volumes import ensure_data_dirs
-from src.web.routes import cti, health, jobs, rules
+from src.web.routes import cti, exports, health, jobs, rules
+from src.web.ui import routes as ui_routes
+from src.web.ui.routes import STATIC_DIR
 from src.workers.manager import LLMFactory, WorkerManager
 
 logger = get_logger(__name__)
@@ -111,5 +114,8 @@ def create_app(
     app.include_router(jobs.router, prefix="/api/v1")
     app.include_router(cti.router, prefix="/api/v1")
     app.include_router(rules.router, prefix="/api/v1")
+    app.include_router(exports.router, prefix="/api/v1")
+    app.include_router(ui_routes.router)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     return app

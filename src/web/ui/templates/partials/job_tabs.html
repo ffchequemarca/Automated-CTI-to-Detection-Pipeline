@@ -1,0 +1,12 @@
+<nav class="workflow-nav" aria-label="Etapas de revisión">
+  <a href="/jobs/{{ job.id }}"{% if tab == 'progress' %} aria-current="page"{% endif %}>Progreso</a>
+  {% for key, number, label in [('cti', '01', 'CTI extraído'), ('rules', '02', 'Reglas'), ('exports', '03', 'Exportar')] %}
+    {% if tabs_enabled %}
+  <a href="/jobs/{{ job.id }}/{{ key }}"{% if tab == key %} aria-current="page"{% endif %}>
+    <span>{{ number }}</span>{{ label }}{% if key == 'rules' %} <small>{{ '%02d' | format(counts.rules_count) }}</small>{% endif %}
+  </a>
+    {% else %}
+  <span aria-disabled="true" title="Disponible desde READY_FOR_REVIEW"><span>{{ number }}</span>{{ label }}</span>
+    {% endif %}
+  {% endfor %}
+</nav>
