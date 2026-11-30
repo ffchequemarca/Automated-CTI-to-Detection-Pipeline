@@ -2,7 +2,7 @@
 
 Pipeline Open Source en [Python](https://docs.python.org/es/3/) asistido por IA (LLMs) para analizar reportes no estructurados de Inteligencia de Amenazas (CTI), extraer TTPs e IoCs mapeados y validados contra [MITRE ATT&CK®](https://attack.mitre.org/) y generar borradores candidatos de reglas [Sigma](https://sigmahq.io/) y [YARA](https://virustotal.github.io/yara/).
 
-> **Estado del repositorio**: **Sprint 4 (EP-04) completado — MVP v1.0**. Módulo 3 añade revisión HITL y exportación. Por un lado, la UI web local (P1–P5, Jinja2 + HTMX 2.0.11 vendorizado, sin JS ni estilos inline bajo la CSP estricta). Por otro, el historial paginado `GET /jobs`, `POST /jobs/{jobId}/retry` (archiva el intento en `job_attempts`) y `PATCH /rules/{ruleId}` (Revalidar/Aprobar/Rechazar/Draft; edición bloqueada con `409` mientras el job está `EXPORTING`). Por último, exportaciones MD/JSON/ZIP solo con reglas aprobadas (`EXPORTING` → `COMPLETED`, recuperación por *lease* sin perder la revisión). Los KPIs se miden con un test CI simulado y con `scripts/evaluate_corpus.py` contra el LLM real. Se apoya en Sprint 3 (Módulo 2: reglas Sigma/YARA validadas con autocorrección), Sprint 2 (Módulo 1: ingesta, IoCs, TTPs contra ATT&CK `16.1`) y Sprint 1 (Docker no-root, `127.0.0.1` + CSP, SQLite WAL, claim atómico). Siguiente: v1.1 (Sprints 5–7).
+> **Estado del repositorio**: **Sprint 5 (v1.1 Core) completado**. Añade la CLI desatendida (`python -m src run`) y la exportación HTML/PDF con WeasyPrint aislado cuando `ENABLE_PDF_EXPORT=true`. Se apoya en el MVP v1.0 (Sprints 1–4: Docker no-root, Módulos 1–3, HITL, reintento y exportación MD/JSON/ZIP). Siguiente: SSE tipado (Sprint 6) y caché LLM + tema claro (Sprint 7).
 
 > **Política de seguridad (*Human-in-the-Loop*)**: Las reglas Sigma y YARA generadas por este pipeline son **artefactos candidatos** validados sintácticamente que requieren revisión, afinamiento (*tuning*) y aprobación explícita de un analista antes de desplegarse en entornos SIEM o EDR productivos.
 
@@ -67,7 +67,7 @@ curl -s -X PATCH -H "Content-Type: application/json" \
   -d '{"content": "<regla editada>", "status": "approved"}' \
   http://127.0.0.1:8000/api/v1/jobs/{jobId}/rules/{ruleId}
 
-# Exportar solo reglas aprobadas (md | json | zip; html/pdf llegan en v1.1) y consultar artefactos
+# Exportar solo reglas aprobadas (md | json | zip; html | pdf si ENABLE_PDF_EXPORT=true)
 curl -s -X POST -H "Content-Type: application/json" \
   -d '{"format": "zip", "only_approved_rules": true}' \
   http://127.0.0.1:8000/api/v1/jobs/{jobId}/exports          # 202; job → EXPORTING
@@ -75,7 +75,20 @@ curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}/exports     # status QUEUED|PR
 curl -s -OJ http://127.0.0.1:8000/api/v1/jobs/{jobId}/exports/{exportId}/download
 ```
 
-Con 0 reglas aprobadas la exportación se permite: incluye solo la CTI (IoCs defanged y TTPs), y la UI lo advierte.
+Con 0 reglas aprobadas la exportación se permite: incluye solo la CTI (IoCs defanged y TTPs), y la UI lo advierte. Con `ENABLE_PDF_EXPORT=false` (el default del proceso local) `html` y `pdf` responden `409 unsupported-format` y la UI los deja en "Próximamente (v1.1)". La imagen Docker lo deja en `true`.
+
+### CLI desatendida (CI/CD)
+
+`python -m src` sin argumentos sigue levantando la API. `run` procesa un reporte con el LLM configurado en el entorno y escribe la salida en un directorio propio (su SQLite queda en `DIR/.cti`, no en `DATA_DIR`):
+
+```bash
+python -m src run --input Docs/evaluation_corpus/09_cisa_defanged_iocs_noise.txt --output-dir ./out
+# ./out/cti.json          trabajo + TTPs + IoCs defanged
+# ./out/rules/*.{yml,yar} solo reglas en estado valid (la aprobación HITL sigue en la UI)
+# ./out/report.md
+```
+
+Stdout es una línea JSON (`status`, `job_id`, `output_dir`, conteos). Código `0` si el pipeline llega a revisión, `1` si falla la entrada, el TLP o el pipeline (el error va en JSON por stderr, sin el texto del reporte) y `2` si faltan argumentos. Un reporte `TLP:AMBER` o `TLP:RED` con LLM externo exige `--confirm-external-llm`.
 
 ### Evaluación de KPIs con el corpus
 
@@ -95,7 +108,7 @@ docker compose -f docker/docker-compose.yml up --build
 curl -s http://127.0.0.1:8000/api/v1/health
 ```
 
-Dependencias de Módulo 1/2 (parsers CTI, `iocsearcher`/`ioc-fanger`, `pySigma`, `yara-python`) van en el extra `[pipeline]` y se instalan en la imagen Docker (`pip install ".[pipeline]"`).
+Dependencias de Módulo 1/2 (parsers CTI, `iocsearcher`/`ioc-fanger`, `pySigma`, `yara-python`) van en el extra `[pipeline]`. WeasyPrint va en el extra `[pdf]` y la imagen lo instala junto con Pango/Cairo (`pip install ".[pipeline,pdf]"`, `ENABLE_PDF_EXPORT=true`).
 
 ## Documentación del Proyecto
 

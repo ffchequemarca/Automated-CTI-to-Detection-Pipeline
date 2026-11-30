@@ -17,7 +17,6 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from src.module1_cti.parsers import SUPPORTED_EXTENSIONS
-from src.module3_export import MVP_EXPORT_FORMATS
 from src.persistence.cti import get_cti_results
 from src.persistence.exports import list_exports
 from src.persistence.jobs import count_job_children, get_job, list_jobs
@@ -84,6 +83,8 @@ FORMAT_CONTENTS: dict[str, str] = {
     "md": "Reporte técnico (.md)",
     "json": "CTI + reglas aprobadas (.json)",
     "zip": "Reglas aprobadas + manifest (.zip)",
+    "html": "Reporte técnico (.html)",
+    "pdf": "Reporte técnico (.pdf)",
 }
 
 
@@ -435,7 +436,7 @@ def _export_context(
         "approved_yara": sum(1 for r in approved if r["rule_type"] == "yara"),
         "formats": [
             {"value": fmt, "label": FORMAT_LABELS[fmt],
-             "enabled": fmt in enabled and fmt in MVP_EXPORT_FORMATS}
+             "enabled": fmt in enabled}
             for fmt in EXPORT_FORMATS
         ],
         "format_contents": FORMAT_CONTENTS,

@@ -21,7 +21,7 @@ services:
       # Lease comes from ../.env. Interpolating it here reads docker/ and the
       # :-300 default overrides the repo file on every recreate.
       DATA_RETENTION_DAYS: "${DATA_RETENTION_DAYS:-30}"
-      ENABLE_PDF_EXPORT: "${ENABLE_PDF_EXPORT:-false}"
+      ENABLE_PDF_EXPORT: "${ENABLE_PDF_EXPORT:-true}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       LOG_INCLUDE_CTI_CONTENT: "${LOG_INCLUDE_CTI_CONTENT:-false}"
     ports:

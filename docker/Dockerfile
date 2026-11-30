@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Multi-stage non-root image for MVP v1.0 (ADR-001 / ADR-006 — no WeasyPrint).
+# Multi-stage non-root image for v1.1 (WeasyPrint isolated in the runtime, HU-13A).
 FROM python:3.12-slim-bookworm AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -19,7 +19,7 @@ COPY src ./src
 
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/pip install --upgrade pip setuptools wheel \
-    && /opt/venv/bin/pip install ".[pipeline]"
+    && /opt/venv/bin/pip install ".[pipeline,pdf]"
 
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS runtime
@@ -29,11 +29,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     DATA_DIR=/data \
     APP_HOST=127.0.0.1 \
-    APP_PORT=8000
+    APP_PORT=8000 \
+    ENABLE_PDF_EXPORT=true
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libyara9 \
         libmagic1 \
+        libcairo2 \
+        libpango-1.0-0 \
+        libpangocairo-1.0-0 \
+        libpangoft2-1.0-0 \
+        libgdk-pixbuf-2.0-0 \
+        libffi8 \
+        shared-mime-info \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 appgroup \
     && mkdir -p /app /data/db /data/uploads /data/rules /data/exports /data/catalogs \

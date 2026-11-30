@@ -46,6 +46,10 @@ dev = [
     "types-PyYAML>=6.0.12,<7.0.0",
     "bandit>=1.7.10,<2.0.0",
 ]
+# HU-13A / RF-013B — HTML/PDF via WeasyPrint (requires native Pango/Cairo).
+pdf = [
+    "weasyprint>=63.0,<67.0",
+]
 # Convenience meta-extra for full local/Docker installs.
 all = [
     "automated-cti-to-detection-pipeline[pipeline,dev]",
@@ -71,7 +75,7 @@ line-length = 100
 target-version = "py310"
 
 [[tool.mypy.overrides]]
-module = ["ioc_fanger", "iocsearcher.*", "yara"]
+module = ["ioc_fanger", "iocsearcher.*", "yara", "weasyprint", "weasyprint.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

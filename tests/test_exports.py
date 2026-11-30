@@ -282,6 +282,63 @@ def test_expired_export_lease_fails_artifact_and_keeps_approved_rules(
     assert _work_lost(db, settings, artifact) == "INTERRUPTED"
 
 
+# BDD (HU-13A): PDF aislado, HTML escapado y sin peticiones de red
+def test_html_and_pdf_when_enabled(
+    db: Database, settings: Settings, job_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    import types
+
+    from src.module3_export.generators import blocked_url_fetcher
+    from src.web.app import create_app
+
+    enabled = settings.model_copy(update={"enable_pdf_export": True})
+    captured: dict[str, Any] = {}
+
+    class _HTML:
+        def __init__(self, *, string: str, url_fetcher: Any) -> None:
+            captured["html"] = string
+            captured["fetcher"] = url_fetcher
+
+        def write_pdf(self) -> bytes:
+            return b"%PDF-1.4 fake"
+
+    module = types.ModuleType("weasyprint")
+    module.HTML = _HTML  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "weasyprint", module)
+    db.execute(
+        "UPDATE extracted_ttps SET source_excerpt = ? WHERE job_id = ? AND attack_id = ?",
+        ('<img src="https://evil.example/x">', job_id, "T1059.001"),
+    )
+
+    app = create_app(enabled, enable_workers=False)
+    with TestClient(app) as client:
+        page = client.get(f"/jobs/{job_id}/exports").text
+        assert 'value="html" disabled>' not in page
+        assert 'value="pdf" disabled>' not in page
+        assert "html" in client.get("/api/v1/health").json()["enabled_export_formats"]
+        _review(client, job_id, approve=1)
+
+        html_body = _export(client, db, settings, job_id, "html").decode("utf-8")
+        assert "&lt;img" in html_body
+        assert "<img" not in html_body
+        assert 'src="https://evil.example' not in html_body
+
+        pdf = _export(client, db, settings, job_id, "pdf")
+
+    assert pdf.startswith(b"%PDF")
+    assert captured["fetcher"] is blocked_url_fetcher
+    assert "&lt;img" in captured["html"]
+    for url in (
+        "https://evil.example/a.png",
+        "http://evil.example/a",
+        "file:///etc/passwd",
+        "data:text/html,hi",
+    ):
+        with pytest.raises(ValueError, match="bloqueado"):
+            blocked_url_fetcher(url)
+
+
 def _work_lost(db: Database, settings: Settings, artifact: dict[str, Any]) -> str:
     """The dead worker waking up after recovery must not publish its artifact."""
     status = run_export(db, settings, artifact)

@@ -51,11 +51,13 @@ def perform_create_export(
     db: Database, settings: Settings, job_id: str, export_format: str
 ) -> dict[str, Any] | ProblemSpec:
     """Shared by the API and the export center; returns the ExportArtifact or a problem."""
-    if export_format not in MVP_EXPORT_FORMATS:
+    if export_format not in MVP_EXPORT_FORMATS and not (
+        settings.enable_pdf_export and export_format in ("html", "pdf")
+    ):
         reason = (
             "ENABLE_PDF_EXPORT=false en MVP v1.0."
-            if not settings.enable_pdf_export
-            else "El generador HTML/PDF se entrega en v1.1."
+            if export_format in ("html", "pdf") and not settings.enable_pdf_export
+            else "Formato no soportado."
         )
         return ProblemSpec(409, "unsupported-format", "Formato de exportación no soportado",
                            f"El formato {export_format} no está disponible: {reason}")

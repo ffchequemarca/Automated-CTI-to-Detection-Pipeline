@@ -25,7 +25,9 @@ class ExportSnapshot:
     generated_at: str
 
 
-def build_snapshot(db: Database, settings: Settings, job_id: str) -> ExportSnapshot:
+def build_snapshot(
+    db: Database, settings: Settings, job_id: str, *, rule_status: str = "approved"
+) -> ExportSnapshot:
     job = get_job(db, job_id)
     if job is None:
         raise JobNotFoundError(job_id)
@@ -42,7 +44,7 @@ def build_snapshot(db: Database, settings: Settings, job_id: str) -> ExportSnaps
             ),
             "content": rule["content"],
         }
-        for rule in list_rules(db, settings, job_id, status="approved")
+        for rule in list_rules(db, settings, job_id, status=rule_status)
     ]
     return ExportSnapshot(
         job={

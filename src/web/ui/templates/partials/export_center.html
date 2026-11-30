@@ -52,14 +52,17 @@
         </label>
         {% endfor %}
       </div>
+      {% set upcoming = formats | rejectattr('enabled') | list %}
+      {% if upcoming %}
       <div class="export-formats disabled-formats">
         <p class="export-formats-label">Próximamente (v1.1)</p>
-        {% for fmt in formats if not fmt.enabled %}
+        {% for fmt in upcoming %}
         <label class="disabled">
           <input type="radio" name="format" value="{{ fmt.value }}" disabled> {{ fmt.label }} (v1.1)
         </label>
         {% endfor %}
       </div>
+      {% endif %}
       <input type="hidden" name="only_approved_rules" value="true">
       <label class="export-policy">
         <input type="checkbox" checked disabled> Incluir únicamente reglas "approved" (obligatorio en v1.0)

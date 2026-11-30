@@ -1,13 +1,14 @@
-"""Markdown / JSON / ZIP generators (RF-013A). Pure functions of an ExportSnapshot."""
+"""Markdown / JSON / ZIP (RF-013A) and isolated HTML / PDF (RF-013B) generators."""
 
 from __future__ import annotations
 
+import html
 import io
 import json
 import re
 import zipfile
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 from src.module3_export.snapshot import EXPORT_VERSION, ExportSnapshot
 
@@ -138,8 +139,106 @@ def render_zip(snapshot: ExportSnapshot) -> bytes:
     return buffer.getvalue()
 
 
+def _esc(value: Any) -> str:
+    """Escape report-derived text so it cannot become a tag, attribute or URL."""
+    return html.escape(str(value if value is not None else ""), quote=True)
+
+
+def blocked_url_fetcher(url: str, *_args: object, **_kwargs: object) -> NoReturn:
+    """Refuse every URL. WeasyPrint must not open the network or the filesystem."""
+    scheme = url.split(":", 1)[0] if ":" in url else "relative"
+    if len(scheme) > 16 or "/" in scheme or " " in scheme:
+        scheme = "url"
+    raise ValueError(f"Recurso externo bloqueado ({scheme}).")
+
+
+def render_html(snapshot: ExportSnapshot) -> str:
+    """Styled report. Every value that came from the job is escaped."""
+    job = snapshot.job
+    ttp_rows = "\n".join(
+        "<tr><td>{attack}</td><td>{tactic}</td><td>{name}</td><td>{valid}</td><td>{excerpt}</td></tr>".format(
+            attack=_esc(ttp["attack_id"]),
+            tactic=_esc(ttp["tactic"]),
+            name=_esc(ttp["technique_name"]),
+            valid="sí" if ttp["is_valid_attack_id"] else "no (excluido de reglas)",
+            excerpt=_esc(ttp["source_excerpt"]),
+        )
+        for ttp in snapshot.ttps
+    ) or "<tr><td colspan=\"5\">Sin técnicas extraídas.</td></tr>"
+    ioc_rows = "\n".join(
+        "<tr><td>{kind}</td><td><code>{value}</code></td></tr>".format(
+            kind=_esc(ioc["ioc_type"]), value=_esc(ioc["value_defanged"])
+        )
+        for ioc in snapshot.iocs
+    ) or "<tr><td colspan=\"2\">Sin indicadores extraídos.</td></tr>"
+    rule_blocks = "\n".join(
+        "<section><h3>{kind}: {title}</h3><p>Técnicas: {ids}</p><pre>{content}</pre></section>".format(
+            kind=_esc(rule["rule_type"]).upper(),
+            title=_esc(rule["title"]),
+            ids=_esc(", ".join(rule["source_attack_ids"]) or "-"),
+            content=_esc(rule["content"]),
+        )
+        for rule in snapshot.rules
+    ) or "<p>No hay reglas aprobadas en este trabajo.</p>"
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Reporte CTI: {_esc(job["source_filename"])}</title>
+<style>
+  body {{ font: 15px Georgia, serif; color: #2b2118; background: #f7f3e3; margin: 2rem; }}
+  h1, h2, h3 {{ font-weight: 600; }}
+  table {{ border-collapse: collapse; width: 100%; }}
+  td, th {{ border: 1px solid #a8763e; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }}
+  pre {{ white-space: pre-wrap; font-family: ui-monospace, monospace; }}
+  code {{ font-family: ui-monospace, monospace; }}
+</style>
+</head>
+<body>
+<h1>Reporte CTI: {_esc(job["source_filename"])}</h1>
+<p><strong>{_esc(job["tlp"])}</strong> · Trabajo <code>{_esc(job["id"])}</code> · Intento {_esc(job["attempt_count"])}</p>
+<ul>
+  <li>Generado: {_esc(snapshot.generated_at)}</li>
+  <li>SHA-256 del reporte: <code>{_esc(job["source_sha256"] or "-")}</code></li>
+  <li>LLM: {_esc(job["llm_provider"] or "-")} / {_esc(job["llm_model"] or "-")}</li>
+  <li>Catálogo ATT&amp;CK: {_esc(snapshot.attack_catalog_version)}</li>
+  <li>Política de reglas: solo approved</li>
+</ul>
+<h2>Técnicas MITRE ATT&amp;CK ({len(snapshot.ttps)})</h2>
+<table>
+<thead><tr><th>ID</th><th>Táctica</th><th>Técnica</th><th>Válido</th><th>Evidencia</th></tr></thead>
+<tbody>
+{ttp_rows}
+</tbody>
+</table>
+<h2>Indicadores de compromiso ({len(snapshot.iocs)}, defanged)</h2>
+<table>
+<thead><tr><th>Tipo</th><th>Valor (defanged)</th></tr></thead>
+<tbody>
+{ioc_rows}
+</tbody>
+</table>
+<h2>Reglas aprobadas ({len(snapshot.rules)})</h2>
+{rule_blocks}
+</body>
+</html>
+"""
+
+
+def render_pdf(snapshot: ExportSnapshot) -> bytes:
+    """Render the escaped HTML with WeasyPrint. The URL fetcher never touches the network."""
+    try:
+        from weasyprint import HTML
+    except ImportError as exc:
+        raise RuntimeError("WeasyPrint no está instalado.") from exc
+    document = HTML(string=render_html(snapshot), url_fetcher=blocked_url_fetcher)
+    return bytes(document.write_pdf())
+
+
 GENERATORS: dict[str, Callable[[ExportSnapshot], bytes]] = {
     "md": lambda snapshot: render_markdown(snapshot).encode("utf-8"),
     "json": render_json,
     "zip": render_zip,
+    "html": lambda snapshot: render_html(snapshot).encode("utf-8"),
+    "pdf": render_pdf,
 }
