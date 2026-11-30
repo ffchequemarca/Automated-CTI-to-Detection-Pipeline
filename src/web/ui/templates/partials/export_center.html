@@ -1,4 +1,4 @@
-<div id="export-center"{% if export_polling %} hx-get="/ui/jobs/{{ job.id }}/exports" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="export-center"{% if export_polling %} data-job-events="/api/v1/jobs/{{ job.id }}/events" data-job-refresh="/ui/jobs/{{ job.id }}/exports" data-job-target="#export-center"{% endif %}>
   {% include "partials/message.html" %}
 
   <div class="export-summary">

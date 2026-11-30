@@ -21,7 +21,7 @@ HX = {"HX-Request": "true"}
 REPORT = CORPUS_DIR / "07_adversarial_prompt_injection.txt"
 INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc=)[^>]*>", re.IGNORECASE)
 INLINE_HANDLER = re.compile(r"\son[a-z]+\s*=", re.IGNORECASE)
-POLLING = 'hx-trigger="every 2s"'
+LIVE = 'data-job-events="'
 XSS = '"><img src=x onerror=alert(1)>'
 
 
@@ -196,11 +196,11 @@ def test_progress_fragment_polls_until_terminal_state(
     _set_status(db, queued, "FAILED", error_message="LLM timeout")
     failed = client.get(f"/ui/jobs/{queued}/status").text
 
-    assert POLLING in active and f'hx-get="/ui/jobs/{queued}/status"' in active
+    assert LIVE in active and f'data-job-refresh="/ui/jobs/{queued}/status"' in active
     assert 'aria-disabled="true"' in active
-    assert POLLING not in ready
+    assert LIVE not in ready
     assert f'href="/jobs/{job_id}/cti"' in ready and "Listo para revisión HITL" in ready
-    assert POLLING not in failed
+    assert LIVE not in failed
     assert "LLM timeout" in failed and "Reintentar trabajo" in failed
 
 
@@ -332,7 +332,7 @@ def test_export_center_polls_until_artifact_ready(
 ) -> None:
     queued = client.post(f"/ui/jobs/{job_id}/exports", headers=HX, data={"format": "md"}).text
 
-    assert "Exportación encolada" in queued and POLLING in queued
+    assert "Exportación encolada" in queued and LIVE in queued
     assert get_job(db, job_id)["status"] == "EXPORTING"
     assert "Ya hay una exportación activa" in client.post(
         f"/ui/jobs/{job_id}/exports", headers=HX, data={"format": "zip"}).text
@@ -341,7 +341,7 @@ def test_export_center_polls_until_artifact_ready(
     assert artifact is not None and run_export(db, settings, artifact) == "READY"
     ready = client.get(f"/ui/jobs/{job_id}/exports").text
 
-    assert POLLING not in ready
+    assert LIVE not in ready
     assert f'href="/api/v1/jobs/{job_id}/exports/{artifact["id"]}/download"' in ready
     assert "COMPLETED" in client.get(f"/jobs/{job_id}/exports").text
 

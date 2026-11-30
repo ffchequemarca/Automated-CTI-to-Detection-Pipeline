@@ -9,6 +9,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.core.logging import get_logger
+from src.events import publish_job_state
 from src.persistence.db import Database
 from src.persistence.jobs import JobNotFoundError
 from src.persistence.rules import REVIEWABLE_JOB_STATUSES
@@ -53,6 +54,7 @@ def create_export(db: Database, job_id: str, export_format: str) -> dict[str, An
             """,
             (job_id,),
         )
+    publish_job_state(job_id=job_id, status="EXPORTING", stage="module3_export", progress_pct=95)
     logger.info("Export queued job_id=%s export_id=%s format=%s", job_id, export_id, export_format)
     artifact = get_export(db, job_id, export_id)
     if artifact is None:
@@ -141,4 +143,17 @@ def finish_export(
             (status, str(file_path) if file_path else None, error_message, artifact_id),
         )
         restore_job_after_export(conn, row["job_id"])
+        job_id = row["job_id"]
+    job = db.execute(
+        "SELECT status, current_stage, progress_pct, error_message FROM jobs WHERE id = ?",
+        (job_id,),
+    ).fetchone()
+    if job is not None:
+        publish_job_state(
+            job_id=job_id,
+            status=job["status"],
+            stage=job["current_stage"],
+            progress_pct=int(job["progress_pct"]),
+            message=job["error_message"],
+        )
     return True

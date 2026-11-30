@@ -209,6 +209,58 @@
     }
   });
 
+  /*
+   * Progress and export screens listen with the native EventSource (HU-13B).
+   * HTMX only repaints the fragment named by data-job-target. One stream per page.
+   */
+  var JOB_EVENT_NAMES = ["stage_update", "review_ready", "export_ready", "job_error"];
+  var TERMINAL_JOB_EVENTS = ["review_ready", "export_ready", "job_error"];
+  var liveSource = null;
+  var liveUrl = null;
+
+  function closeJobEvents() {
+    if (liveSource) {
+      liveSource.close();
+      liveSource = null;
+      liveUrl = null;
+    }
+  }
+
+  function refreshJobFragment(node) {
+    var url = node.getAttribute("data-job-refresh");
+    var target = node.getAttribute("data-job-target");
+    if (url && target && window.htmx) {
+      window.htmx.ajax("GET", url, { target: target, swap: "outerHTML" });
+    }
+  }
+
+  function syncJobEvents() {
+    var node = document.querySelector("[data-job-events]");
+    if (!node) {
+      closeJobEvents();
+      return;
+    }
+    var url = node.getAttribute("data-job-events");
+    if (!url || (liveSource && liveUrl === url)) {
+      return;
+    }
+    closeJobEvents();
+    var source = new EventSource(url);
+    liveSource = source;
+    liveUrl = url;
+    JOB_EVENT_NAMES.forEach(function (name) {
+      source.addEventListener(name, function () {
+        var current = document.querySelector("[data-job-events]");
+        if (current) {
+          refreshJobFragment(current);
+        }
+        if (TERMINAL_JOB_EVENTS.indexOf(name) !== -1) {
+          closeJobEvents();
+        }
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initSourceForms(document);
     initDropzones(document);
@@ -216,5 +268,7 @@
       syncTlpDot(select);
       select.addEventListener("change", function () { syncTlpDot(select); });
     });
+    syncJobEvents();
   });
+  document.addEventListener("htmx:afterSwap", syncJobEvents);
 })();

@@ -8,8 +8,10 @@ from typing import Any
 
 from src.core.config import Settings
 from src.core.logging import get_logger
+from src.events import publish_job_state
 from src.persistence.db import Database
 from src.persistence.exports import restore_job_after_export
+from src.persistence.jobs import get_job
 
 logger = get_logger(__name__)
 
@@ -44,6 +46,12 @@ def claim_next_job(db: Database, worker_id: str) -> dict[str, Any] | None:
     if row is None:
         return None
     job = dict(row)
+    publish_job_state(
+        job_id=job["id"],
+        status=job["status"],
+        stage=job["current_stage"],
+        progress_pct=int(job["progress_pct"]),
+    )
     logger.info(
         "Claimed job_id=%s worker_id=%s status=%s",
         job["id"],
@@ -84,6 +92,8 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
     READY_FOR_REVIEW (or COMPLETED if another READY artifact exists).
     """
     recovered = 0
+    interrupted: list[dict[str, Any]] = []
+    restored_job_ids: list[str] = []
     timeout = settings.worker_lease_timeout_sec
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=timeout)
     cutoff_str = cutoff.strftime("%Y-%m-%d %H:%M:%S")
@@ -92,7 +102,7 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
         # Status literals are the closed LEASED_ANALYSIS_STATUSES set (Doc D §5.1).
         rows = conn.execute(
             """
-            SELECT id, status, attempt_count, worker_id, leased_at
+            SELECT id, status, current_stage, progress_pct, attempt_count, worker_id, leased_at
             FROM jobs
             WHERE status IN (
                 'INGESTING',
@@ -141,6 +151,12 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
                 (f"Lease expired after {timeout}s", job_id),
             )
             recovered += 1
+            interrupted.append({
+                "job_id": job_id,
+                "stage": row["current_stage"],
+                "progress_pct": int(row["progress_pct"]),
+                "message": f"Lease expired after {timeout}s",
+            })
             logger.warning(
                 "Lease recovery INTERRUPTED job_id=%s previous_status=%s",
                 job_id,
@@ -176,5 +192,24 @@ def recover_expired_leases(db: Database, settings: Settings) -> int:
 
         for job_id in affected_job_ids:
             restore_job_after_export(conn, job_id)
+            restored_job_ids.append(job_id)
 
+    for item in interrupted:
+        publish_job_state(
+            job_id=item["job_id"],
+            status="INTERRUPTED",
+            stage=item["stage"],
+            progress_pct=item["progress_pct"],
+            message=item["message"],
+        )
+    for job_id in restored_job_ids:
+        job = get_job(db, job_id)
+        if job is not None:
+            publish_job_state(
+                job_id=job_id,
+                status=job["status"],
+                stage=job["current_stage"],
+                progress_pct=int(job["progress_pct"]),
+                message=job["error_message"],
+            )
     return recovered

@@ -2,7 +2,7 @@
 
 Pipeline Open Source en [Python](https://docs.python.org/es/3/) asistido por IA (LLMs) para analizar reportes no estructurados de Inteligencia de Amenazas (CTI), extraer TTPs e IoCs mapeados y validados contra [MITRE ATT&CK®](https://attack.mitre.org/) y generar borradores candidatos de reglas [Sigma](https://sigmahq.io/) y [YARA](https://virustotal.github.io/yara/).
 
-> **Estado del repositorio**: **Sprint 5 (v1.1 Core) completado**. Añade la CLI desatendida (`python -m src run`) y la exportación HTML/PDF con WeasyPrint aislado cuando `ENABLE_PDF_EXPORT=true`. Se apoya en el MVP v1.0 (Sprints 1–4: Docker no-root, Módulos 1–3, HITL, reintento y exportación MD/JSON/ZIP). Siguiente: SSE tipado (Sprint 6) y caché LLM + tema claro (Sprint 7).
+> **Estado del repositorio**: **Sprint 6 (v1.1 Realtime) completado**. El monitor y el centro de exportación escuchan `GET /jobs/{jobId}/events` con `EventSource` (eventos `stage_update`, `review_ready`, `export_ready`, `job_error`) y HTMX repinta el fragmento. Se apoya en el Sprint 5 (CLI y HTML/PDF) y en el MVP v1.0. Siguiente: caché LLM y tema claro (Sprint 7).
 
 > **Política de seguridad (*Human-in-the-Loop*)**: Las reglas Sigma y YARA generadas por este pipeline son **artefactos candidatos** validados sintácticamente que requieren revisión, afinamiento (*tuning*) y aprobación explícita de un analista antes de desplegarse en entornos SIEM o EDR productivos.
 
@@ -30,7 +30,8 @@ curl -s -F "file=@Docs/evaluation_corpus/09_cisa_defanged_iocs_noise.txt" -F "tl
 # O texto pegado
 curl -s -F "raw_text=Beacon to 5.199.168[.]24 [T1105]" http://127.0.0.1:8000/api/v1/jobs
 
-curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}       # estado y progreso (polling)
+curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}       # estado y progreso
+curl -N http://127.0.0.1:8000/api/v1/jobs/{jobId}/events # SSE: stage_update, review_ready, export_ready, job_error
 curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}/cti   # IoCs + TTPs (409 cti-not-ready mientras extrae)
 
 # Reglas Sigma/YARA con contenido, estado (valid/invalid), retry_count, validation_errors
@@ -45,7 +46,7 @@ Los avisos con prefijo `overbroad:` en `validation_errors` marcan reglas demasia
 Abre <http://127.0.0.1:8000/> tras `python -m src`. Encontrarás estas pantallas:
 
 * **P1**: subida de reportes y el historial paginado (20 por página, con filtro por estado, Retry y borrado).
-* **P2**: monitor de progreso, que refresca cada 2 s hasta un estado terminal.
+* **P2**: monitor de progreso. Mientras el trabajo no es terminal, `EventSource` escucha `GET /api/v1/jobs/{jobId}/events` y HTMX vuelve a pintar el fragmento. El centro de exportación usa el mismo flujo.
 * **P3**: explorador CTI, con IoCs defanged y la evidencia de cada TTP.
 * **P4**: estudio HITL, el editor de reglas con Revalidar, Aprobar, Rechazar y Draft.
 * **P5**: centro de exportación.

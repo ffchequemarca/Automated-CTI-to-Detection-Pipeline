@@ -7,7 +7,7 @@
   'Revisión HITL': 'Aprobación humana de las reglas.',
   'Exportación': 'Artefactos MD, JSON o ZIP.'
 } %}
-<div id="job-status"{% if polling %} hx-get="/ui/jobs/{{ job.id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+<div id="job-status"{% if polling %} data-job-events="/api/v1/jobs/{{ job.id }}/events" data-job-refresh="/ui/jobs/{{ job.id }}/status" data-job-target="#job-status"{% endif %}>
   {% include "partials/job_bar.html" %}
   {% include "partials/job_tabs.html" %}
 

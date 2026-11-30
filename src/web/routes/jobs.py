@@ -1,20 +1,23 @@
-"""Jobs endpoints: POST/GET /jobs, GET/DELETE /jobs/{jobId} and POST /jobs/{jobId}/retry."""
+"""Jobs endpoints: POST/GET /jobs, GET/DELETE /jobs/{jobId}, retry and SSE events."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import PurePath
 from typing import Any, get_args
 
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
 from src.core.config import Settings
 from src.core.logging import get_logger
+from src.events import PING_INTERVAL_SEC, TERMINAL_EVENTS, build_event, bus, format_sse
 from src.module1_cti.parsers import SUPPORTED_EXTENSIONS
 from src.persistence.db import Database
 from src.persistence.jobs import (
@@ -336,6 +339,59 @@ async def retry_job_endpoint(job_id: str, request: Request) -> Response:
 def _job_not_found_spec(job_id: str) -> ProblemSpec:
     return ProblemSpec(404, "job-not-found", "Trabajo no encontrado",
                        f"No existe el trabajo {job_id}.")
+
+
+def _event_for_job(job: dict[str, Any]) -> dict[str, Any]:
+    message = job["error_message"] if job["status"] in ("FAILED", "INTERRUPTED") else None
+    return build_event(
+        job_id=job["id"],
+        status=job["status"],
+        stage=job["current_stage"],
+        progress_pct=int(job["progress_pct"]),
+        message=message,
+    )
+
+
+async def _job_event_stream(db: Database, job_id: str) -> AsyncIterator[str]:
+    """Snapshot first, then live transitions. A terminal event closes the stream."""
+    queue = bus.subscribe(job_id)
+    last: tuple[str, str, int] | None = None
+    try:
+        job = get_job(db, job_id)
+        if job is not None:
+            event = _event_for_job(job)
+            last = (event["data"]["status"], event["data"]["stage"], event["data"]["progress_pct"])
+            yield format_sse(event)
+            if event["event"] in TERMINAL_EVENTS:
+                return
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=PING_INTERVAL_SEC)
+            except TimeoutError:
+                yield ": ping\n\n"
+                continue
+            key = (event["data"]["status"], event["data"]["stage"], event["data"]["progress_pct"])
+            if key == last:
+                continue
+            last = key
+            yield format_sse(event)
+            if event["event"] in TERMINAL_EVENTS:
+                return
+    finally:
+        bus.unsubscribe(job_id, queue)
+
+
+@router.get("/jobs/{job_id}/events", responses={404: {}})
+async def stream_job_events(job_id: str, request: Request) -> Response:
+    """SSE stream of SseEvent frames for one job (HU-13B)."""
+    instance = f"/api/v1/jobs/{job_id}/events"
+    if not is_uuid(job_id) or get_job(request.app.state.db, job_id) is None:
+        return job_not_found(job_id, instance)
+    return StreamingResponse(
+        _job_event_stream(request.app.state.db, job_id),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def perform_retry(db: Database, settings: Settings, job_id: str) -> dict[str, Any] | ProblemSpec:

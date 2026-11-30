@@ -12,6 +12,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.core.logging import get_logger
+from src.events import publish_job_state
 from src.persistence.db import Database
 from src.persistence.schema import ACTIVE_JOB_STATUSES
 from src.persistence.volumes import job_exports_dir, job_rules_dir, purge_job_files
@@ -133,6 +134,7 @@ def retry_job(db: Database, settings: Settings, job_id: str) -> dict[str, Any]:
     for path in (job_rules_dir(settings, job_id), job_exports_dir(settings, job_id)):
         shutil.rmtree(path, ignore_errors=True)
     logger.info("Job requeued job_id=%s attempt=%d", job_id, attempt + 1)
+    publish_job_state(job_id=job_id, status="QUEUED", stage="queue", progress_pct=0)
     requeued = get_job(db, job_id)
     if requeued is None:
         raise JobNotFoundError(job_id)
@@ -264,6 +266,7 @@ class LeasedJobTracker:
 
     def advance(self, status: str, current_stage: str, progress: int, *, final: bool = False) -> None:
         """Move to a new stage (renewing the lease, or releasing it when ``final``)."""
+        changed = (status, current_stage, progress) != self.stage
         if not update_job_stage(
             self._db,
             self.job_id,
@@ -275,6 +278,13 @@ class LeasedJobTracker:
         ):
             raise LeaseLostError(f"Worker {self.worker_id} lost lease on job {self.job_id}")
         self.stage = (status, current_stage, progress)
+        if changed:
+            publish_job_state(
+                job_id=self.job_id,
+                status=status,
+                stage=current_stage,
+                progress_pct=progress,
+            )
 
     def renew(self) -> None:
         self.advance(*self.stage)
@@ -303,7 +313,7 @@ class LeasedJobTracker:
 
     def fail(self, message: str) -> bool:
         """Mark FAILED at the current stage; ``message`` must not contain report content."""
-        return update_job_stage(
+        updated = update_job_stage(
             self._db,
             self.job_id,
             worker_id=self.worker_id,
@@ -313,6 +323,15 @@ class LeasedJobTracker:
             release_lease=True,
             error_message=message,
         )
+        if updated:
+            publish_job_state(
+                job_id=self.job_id,
+                status="FAILED",
+                stage=self.stage[1],
+                progress_pct=self.stage[2],
+                message=message,
+            )
+        return updated
 
 
 def count_job_children(db: Database, job_id: str) -> dict[str, int]:

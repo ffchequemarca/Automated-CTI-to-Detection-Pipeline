@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from src.core.config import Settings, get_settings
 from src.core.logging import configure_logging, get_logger
 from src.core.security import SecurityHeadersMiddleware
+from src.events import bus
 from src.persistence.db import Database, init_database
 from src.persistence.jobs import purge_expired_jobs
 from src.persistence.volumes import ensure_data_dirs
@@ -64,7 +65,8 @@ def create_app(
     db = init_database(settings)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI    ) -> AsyncIterator[None]:
+        bus.bind(asyncio.get_running_loop())
         workers: WorkerManager | None = None
         retention_task: asyncio.Task[Any] | None = None
 
