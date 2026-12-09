@@ -261,9 +261,41 @@
     });
   }
 
+  function applyTheme(theme) {
+    var light = theme === "light";
+    if (light) {
+      document.documentElement.setAttribute("data-theme", "light");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+    try {
+      localStorage.setItem("cti-theme", light ? "light" : "dark");
+    } catch (error) {
+      /* Ignore storage failures; the toggle still applies for this page. */
+    }
+    var button = document.querySelector("[data-theme-toggle]");
+    if (button) {
+      button.textContent = light ? "Tema oscuro" : "Tema claro";
+      button.setAttribute("aria-pressed", light ? "true" : "false");
+    }
+  }
+
+  function initThemeToggle() {
+    var button = document.querySelector("[data-theme-toggle]");
+    if (!button) {
+      return;
+    }
+    applyTheme(document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark");
+    button.addEventListener("click", function () {
+      var light = document.documentElement.getAttribute("data-theme") === "light";
+      applyTheme(light ? "dark" : "light");
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initSourceForms(document);
     initDropzones(document);
+    initThemeToggle();
     document.querySelectorAll("select[name='tlp']").forEach(function (select) {
       syncTlpDot(select);
       select.addEventListener("change", function () { syncTlpDot(select); });

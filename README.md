@@ -2,7 +2,7 @@
 
 Pipeline Open Source en [Python](https://docs.python.org/es/3/) asistido por IA (LLMs) para analizar reportes no estructurados de Inteligencia de Amenazas (CTI), extraer TTPs e IoCs mapeados y validados contra [MITRE ATT&CK®](https://attack.mitre.org/) y generar borradores candidatos de reglas [Sigma](https://sigmahq.io/) y [YARA](https://virustotal.github.io/yara/).
 
-> **Estado del repositorio**: **Sprint 6 (v1.1 Realtime) completado**. El monitor y el centro de exportación escuchan `GET /jobs/{jobId}/events` con `EventSource` (eventos `stage_update`, `review_ready`, `export_ready`, `job_error`) y HTMX repinta el fragmento. Se apoya en el Sprint 5 (CLI y HTML/PDF) y en el MVP v1.0. Siguiente: caché LLM y tema claro (Sprint 7).
+> **Estado del repositorio**: **Sprint 7 (v1.1 Polish) completado**. Un reporte ya analizado con el mismo SHA-256, modelo, banderas y catálogo se reutiliza desde SQLite (`cache_hit: true`) sin volver a llamar al LLM (`LLM_CACHE_ENABLED`, por defecto `true`). La UI añade el tema claro del prototipo invertido, con el conmutador «Tema claro» / «Tema oscuro» en la cabecera. Se apoya en el Sprint 6 (SSE), el Sprint 5 (CLI y HTML/PDF) y el MVP v1.0.
 
 > **Política de seguridad (*Human-in-the-Loop*)**: Las reglas Sigma y YARA generadas por este pipeline son **artefactos candidatos** validados sintácticamente que requieren revisión, afinamiento (*tuning*) y aprobación explícita de un analista antes de desplegarse en entornos SIEM o EDR productivos.
 
@@ -30,7 +30,7 @@ curl -s -F "file=@Docs/evaluation_corpus/09_cisa_defanged_iocs_noise.txt" -F "tl
 # O texto pegado
 curl -s -F "raw_text=Beacon to 5.199.168[.]24 [T1105]" http://127.0.0.1:8000/api/v1/jobs
 
-curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}       # estado y progreso
+curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}       # estado, progreso y cache_hit
 curl -N http://127.0.0.1:8000/api/v1/jobs/{jobId}/events # SSE: stage_update, review_ready, export_ready, job_error
 curl -s http://127.0.0.1:8000/api/v1/jobs/{jobId}/cti   # IoCs + TTPs (409 cti-not-ready mientras extrae)
 

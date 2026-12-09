@@ -43,6 +43,8 @@ class Settings(BaseSettings):
         default="low", alias="LLM_REASONING_EFFORT"
     )
     llm_timeout_sec: int = Field(default=90, ge=10, le=180, alias="LLM_TIMEOUT_SEC")
+    # Reuse a prior READY_FOR_REVIEW result for the same report hash and model (HU-14).
+    llm_cache_enabled: bool = Field(default=True, alias="LLM_CACHE_ENABLED")
 
     # --- Local Network Isolation (RNF-007 / ADR-007) ---
     app_host: str = Field(default="127.0.0.1", alias="APP_HOST")

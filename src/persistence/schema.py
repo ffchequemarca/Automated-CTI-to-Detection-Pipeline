@@ -92,6 +92,19 @@ CREATE TABLE IF NOT EXISTS export_artifacts (
     FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS llm_cache (
+    source_sha256 TEXT NOT NULL,
+    llm_model TEXT NOT NULL,
+    attack_catalog_version TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+    sigma_enabled INTEGER NOT NULL,
+    yara_enabled INTEGER NOT NULL,
+    PRIMARY KEY (
+        source_sha256, llm_model, sigma_enabled, yara_enabled, attack_catalog_version
+    )
+);
+
 CREATE INDEX IF NOT EXISTS idx_jobs_status_created
     ON jobs(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_updated_at

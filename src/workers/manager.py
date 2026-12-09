@@ -10,11 +10,13 @@ from typing import Any
 from src.core.config import Settings
 from src.core.logging import get_logger
 from src.llm.base import LLMClient
+from src.llm.cache import lookup_llm_cache, restore_llm_cache, store_llm_cache
 from src.llm.nvidia_client import NvidiaNimClient
 from src.module1_cti.pipeline import HANDOFF_STAGE, run_module1
 from src.module2_rules.pipeline import run_module2
 from src.module3_export.pipeline import run_export
 from src.persistence.db import Database
+from src.persistence.jobs import LeasedJobTracker, LeaseLostError
 from src.workers.claim import claim_next_export, claim_next_job, recover_expired_leases
 
 logger = get_logger(__name__)
@@ -25,11 +27,38 @@ CLAIM_POLL_INTERVAL_SEC = 2
 LLMFactory = Callable[[Settings], LLMClient]
 
 
+REVIEW_STAGE = ("READY_FOR_REVIEW", "module3_review", 90)
+
+
 def process_job(db: Database, settings: Settings, job: dict[str, Any], llm: LLMClient) -> str:
-    """Run Module 1 and, when it hands off in GENERATING_RULES, Module 2."""
+    """Run Module 1 and, when it hands off in GENERATING_RULES, Module 2.
+
+    A cached snapshot for the same report hash and model is copied onto the job
+    and the provider is not called.
+    """
+    cached = lookup_llm_cache(db, settings, job)
+    if cached is not None:
+        tracker = LeasedJobTracker(
+            db, job["id"], job["worker_id"], ("INGESTING", "module1_ingestion", 15)
+        )
+        try:
+            restore_llm_cache(db, settings, job, cached)
+            tracker.advance(*REVIEW_STAGE, final=True)
+        except LeaseLostError:
+            logger.warning("LLM cache restore aborted job_id=%s: lease lost", job["id"])
+            return "INTERRUPTED"
+        except Exception:
+            logger.exception("LLM cache restore failed job_id=%s", job["id"])
+            tracker.fail("No se pudo reutilizar la caché local del LLM.")
+            return "FAILED"
+        logger.info("LLM cache hit job_id=%s", job["id"])
+        return REVIEW_STAGE[0]
+
     status = run_module1(db, settings, job, llm)
     if status == HANDOFF_STAGE[0]:
         status = run_module2(db, settings, job, llm)
+    if status == REVIEW_STAGE[0]:
+        store_llm_cache(db, settings, job)
     return status
 
 

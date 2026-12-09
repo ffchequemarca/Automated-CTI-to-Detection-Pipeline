@@ -12,13 +12,13 @@
 | **Documentos Padre** | `B` (SRS v1.2), `D` (Arquitectura v1.2), `E` (Contratos API v1.2) |
 | **Licencia** | MIT License (2026) |
 | **Autor / Mantenedor Principal** | Fernan Fortich |
-| **Versión del Documento** | 1.3 |
-| **Fecha de Actualización** | 25 de noviembre de 2026 |
+| **Versión del Documento** | 1.5 |
+| **Fecha de Actualización** | 2 de diciembre de 2026 |
 | **Estado** | Freeze documental tras QA Técnico v4.0 |
 
 ## 1. Principios de Diseño UX/UI y Sistema Visual
 
-1. **Ergonomía *Dark-First***: El **modo oscuro** es el tema obligatorio del MVP v1.0; el conmutador a modo claro y la auditoría formal WCAG AA se entregan en **`HU-14`** (*Could*, `QA-15`).
+1. **Ergonomía *Dark-First***: El **modo oscuro** sigue siendo el tema por defecto. **`HU-14`** añade el conmutador a modo claro (inversión de la paleta del prototipo, no los hex slate de la tabla) y la auditoría WCAG 2.2 AA de escritorio y tablet.
 2. **Seguridad Visible por Defecto**: Cabecera alimentada por `GET /api/v1/health` (`RNF-006`, `RNF-007`, `RNF-009`) mostrando `bind_address` (`127.0.0.1`), `llm_provider` y `llm_mode` (`local` vs. `external`).
 3. **Gate de Privacidad TLP (`QA-21`)**: Selector `TLP` en la carga (`TLP:CLEAR`..`TLP:RED`). Si `llm_mode=external` y el analista elige `TLP:AMBER`, `TLP:AMBER+STRICT` o `TLP:RED`, la UI muestra un modal de confirmación explícito antes de enviar `confirm_external_llm=true`.
 4. **IoCs *Defanged* por Defecto**: La UI muestra siempre `value_defanged` (`[.]`) y nunca renderiza `value_raw` como enlace clicable, ofreciendo copia segura y copia opcional de `value_raw` para *hunting*.
@@ -32,6 +32,8 @@
 | `--text-primary` / `--text-muted` | Texto principal (>= 7:1) / secundario | `#F1F5F9` / `#94A3B8` | `#0F172A` / `#475569` |
 | `--accent-info` / `--status-valid` | Etapa activa / válido-aprobado | `#38BDF8` / `#22C55E` | `#0284C7` / `#15803D` |
 | `--status-warn` / `--status-error` | Aviso TLP-borrador / error | `#F59E0B` / `#EF4444` | `#B45309` / `#B91C1C` |
+
+El tema claro entregado en `HU-14` invierte el prototipo café/marfil bajo `html[data-theme="light"]`. El oscuro conserva café `#2b2118`, marfil `#f7f3e3` y cobre `#a8763e`. Los pares medidos cumplen WCAG 2.2 AA: texto principal, secundario y enlace a **4.5:1** sobre el lienzo y la superficie (enlace oscuro `#c49a5a`, enlace claro `#6b4423`); el cobre decorativo y el borde de foco (`:focus-visible`) a **3:1**. En el tema oscuro, la etiqueta de 10px sobre el relleno cobre `#a8763e` queda en 3.99:1. El botón de la cabecera dice «Tema claro» o «Tema oscuro», guarda la elección en `localStorage` y no usa estilo ni script inline.
 
 * **Tipografía y estilos 100 % locales (cero inline — `QA-47`, `QA-53`)**: Interfaz en pila nativa del sistema (`system-ui, -apple-system, "Segoe UI", sans-serif`); código, IoCs e IDs ATT&CK en pila monoespaciada local (`ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace`). Las plantillas Jinja2/HTMX prohíben estrictamente atributos `style="..."` inline y scripts inline: todos los estilos residen en `/static/css/app.css` para cumplir `style-src 'self'` sin `'unsafe-inline'`.
 
@@ -162,7 +164,7 @@ Al cargar o refrescar la página, la tabla se hidrata siempre desde **`GET /api/
 
 ## 4. Accesibilidad (WCAG 2.2 AA) y Matriz UI <-> API (`Docs/openapi.yaml`)
 
-El objetivo es conformidad progresiva con [WCAG 2.2 Nivel AA](https://www.w3.org/TR/WCAG22/) en escritorio y tablet (`>= 768px`), completando el conmutador claro/oscuro y la auditoría formal en **`HU-14`** (`QA-15`).
+El objetivo es conformidad con [WCAG 2.2 Nivel AA](https://www.w3.org/TR/WCAG22/) en escritorio y tablet (`>= 768px`). `HU-14` cierra el conmutador claro/oscuro y deja medidos los pares de §1.
 
 | Pantalla / Acción | Endpoint OpenAPI (`/api/v1/...`) | Requisitos |
 | :--- | :--- | :--- |
@@ -185,3 +187,4 @@ El objetivo es conformidad progresiva con [WCAG 2.2 Nivel AA](https://www.w3.org
 | 1.2 | 2026-11-25 | Fernan Fortich | Armonización QA v2.0 (`QA-15`, `QA-18`, `QA-21`, `QA-34`, `QA-36`, `QA-39`, `QA-41`, `QA-45`..`QA-47`): corrección crítica `HU-13` -> `HU-14`, hidratación P5 con `GET /exports`, acción `[Del]` (`DELETE /jobs`), selector TLP + modal externo, paginación en P1, alcance Desktop/Tablet (`>= 768px`) y fuentes locales sin CDN. |
 | 1.3 | 2026-11-25 | Fernan Fortich | Freeze QA v4.0 (`QA-54`, `QA-55`): OpenAPI `v1.2.1` y SSE referenciado como `HU-13B`. |
 | 1.4 | 2026-11-28 | Fernan Fortich | La UI v1.0 usa la paleta del prototipo (`Docs/prototype`: café `#2b2118`, cobre `#a8763e`, marfil `#f7f3e3`). Los hex slate de §1 quedan como referencia del sistema semántico anterior. El tema claro sigue en `HU-14`. |
+| 1.5 | 2026-12-02 | Fernan Fortich | `HU-14`: tema claro por inversión del prototipo, conmutador en la cabecera y pares de contraste medidos (texto 4.5:1, cobre de interfaz 3:1). |
